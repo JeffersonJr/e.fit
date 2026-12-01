@@ -1,0 +1,54 @@
+import type { TrainingLevel } from '@/types';
+import { createInitialDiet } from './dietService';
+import { markOnboardingLocally, updateProfileLevel } from './profileService';
+import { createInitialWorkout } from './workoutService';
+
+export interface CompleteOnboardingResult {
+  profileUpdated: boolean;
+  workoutCreated: boolean;
+  dietCreated: boolean;
+  warnings: string[];
+}
+
+/**
+ * Conclui o onboarding do usuário:
+ * 1. Atualiza o nível (`beginner` | `intermediate` | `advanced`) no perfil
+ * 2. Grava `onboarding_done_{userId}` = "true" no localStorage
+ * 3. Tenta criar o treino inicial "Treino Exemplo - Full Body" e a dieta inicial "Dieta Exemplo"
+ *    (mesmo que uma das criações iniciais falhe, não bloqueia o redirecionamento para `/`)
+ */
+export async function completeOnboarding(
+  userId: string,
+  level: TrainingLevel
+): Promise<CompleteOnboardingResult> {
+  const warnings: string[] = [];
+
+  await updateProfileLevel(userId, level);
+  markOnboardingLocally(userId);
+
+  let workoutCreated = false;
+  let dietCreated = false;
+
+  try {
+    await createInitialWorkout(userId);
+    workoutCreated = true;
+  } catch (err) {
+    console.warn('[e.fit] Falha ao criar treino inicial no onboarding:', err);
+    warnings.push('Não foi possível criar o treino de exemplo agora.');
+  }
+
+  try {
+    await createInitialDiet(userId);
+    dietCreated = true;
+  } catch (err) {
+    console.warn('[e.fit] Falha ao criar dieta inicial no onboarding:', err);
+    warnings.push('Não foi possível criar a dieta de exemplo agora.');
+  }
+
+  return {
+    profileUpdated: true,
+    workoutCreated,
+    dietCreated,
+    warnings,
+  };
+}

@@ -1,0 +1,202 @@
+import {
+  CalendarDays,
+  Dumbbell,
+  History,
+  Home,
+  Info,
+  LogOut,
+  Mail,
+  PlusCircle,
+  Ruler,
+  Sparkles,
+  TrendingUp,
+  Utensils,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Link, NavLink } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { BrandLogo } from './BrandLogo';
+import { ThemeToggle } from './ThemeToggle';
+
+const PRIMARY_NAV = [
+  { to: '/', label: 'Início', icon: Home, end: true },
+  { to: '/workouts', label: 'Treinos', icon: Dumbbell, end: false },
+  { to: '/create', label: 'Criar', icon: PlusCircle, end: false },
+  { to: '/diet', label: 'Dieta', icon: Utensils, end: false },
+  { to: '/progress', label: 'Evolução', icon: TrendingUp, end: false },
+];
+
+const SECONDARY_NAV = [
+  { to: '/weekly-routine', label: 'Rotina Semanal', icon: CalendarDays },
+  { to: '/history', label: 'Histórico', icon: History },
+  { to: '/body-metrics', label: 'Métricas Corporais', icon: Ruler },
+  { to: '/onboarding', label: 'Perfil & Nível', icon: Sparkles },
+  { to: '/about', label: 'Sobre', icon: Info },
+  { to: '/contact', label: 'Contato', icon: Mail },
+];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { supabaseUser, signOut, isLocalFallback } = useAuth();
+
+  return (
+    <div className="min-h-dvh bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      {/* Sidebar Desktop (>= 768px) */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] md:flex">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
+          <Link to="/" aria-label="Ir para o início do e.fit">
+            <BrandLogo size="sm" />
+          </Link>
+        </div>
+
+        <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto px-3 py-4">
+          <div className="space-y-1">
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `touch-target flex items-center gap-3 rounded-xl px-3.5 text-sm font-semibold transition-all ${
+                      isActive
+                        ? 'efit-gradient text-zinc-950 shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                    }`
+                  }
+                >
+                  <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 border-t border-[var(--border-subtle)] pt-4">
+            <p className="px-3.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+              Acompanhamento & App
+            </p>
+            <div className="mt-2 space-y-1">
+              {SECONDARY_NAV.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) =>
+                      `touch-target flex items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors ${
+                        isActive
+                          ? 'bg-[var(--bg-elevated)] font-semibold text-emerald-500'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                      }`
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        </nav>
+
+        <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <ThemeToggle className="flex-1 justify-start" />
+            {!isLocalFallback && supabaseUser && (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                aria-label="Sair da conta"
+                title="Sair"
+                className="touch-target flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[var(--text-secondary)] hover:text-red-500"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <p className="px-1 text-[11px] text-[var(--text-muted)]">
+            {isLocalFallback
+              ? 'Modo local ativo (dados isolados no dispositivo)'
+              : supabaseUser?.email ?? 'Conectado via Supabase'}
+          </p>
+        </div>
+      </aside>
+
+      {/* Header Mobile (< 768px) */}
+      <header className="pt-safe sticky top-0 z-20 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-4 py-2.5 backdrop-blur-md md:hidden">
+        <Link to="/" aria-label="e.fit início">
+          <BrandLogo size="sm" />
+        </Link>
+        <div className="flex items-center gap-2">
+          <ThemeToggle compact />
+        </div>
+      </header>
+
+      {/* Área de conteúdo principal */}
+      <main className="mx-auto min-h-[calc(100dvh-7.5rem)] w-full max-w-5xl px-4 py-5 pb-28 md:ml-64 md:w-auto md:max-w-none md:px-8 md:py-7 md:pb-10">
+        <div className="mx-auto max-w-5xl">{children}</div>
+
+        {/* Rodapé institucional com Sobre e Contato */}
+        <footer className="mx-auto mt-12 max-w-5xl border-t border-[var(--border-subtle)] pt-6 text-xs text-[var(--text-muted)]">
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+            <span>
+              <strong className="text-[var(--text-primary)]">e.fit</strong> · powered by evolves
+            </span>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link to="/about" className="hover:text-[var(--text-primary)]">
+                Sobre
+              </Link>
+              <Link to="/contact" className="hover:text-[var(--text-primary)]">
+                Contato
+              </Link>
+              <Link to="/onboarding" className="hover:text-[var(--text-primary)]">
+                Onboarding
+              </Link>
+            </div>
+          </div>
+        </footer>
+      </main>
+
+      {/* Barra inferior fixa em Mobile (< 768px) com 5 abas */}
+      <nav
+        aria-label="Navegação inferior"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-1 pt-1.5 backdrop-blur-md md:hidden"
+      >
+        <ul className="grid grid-cols-5 gap-1">
+          {PRIMARY_NAV.map((item) => {
+            const Icon = item.icon;
+            return (
+              <li key={item.to}>
+                <NavLink
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `touch-target flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-semibold transition-colors ${
+                      isActive
+                        ? 'text-emerald-500'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        className={`flex h-7 w-11 items-center justify-center rounded-full transition-all ${
+                          isActive ? 'efit-gradient text-zinc-950 shadow-sm' : ''
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </>
+                  )}
+                </NavLink>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </div>
+  );
+}
