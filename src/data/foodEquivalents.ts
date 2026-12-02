@@ -44,7 +44,7 @@ export function findEquivalents(
   targetCalories: number
 ): EquivalentFoodOption[] {
   const pool =
-    FOOD_EQUIVALENTS_BY_CATEGORY[category] ??
+    FOOD_EQUIVALENTS_BY_CATEGORY[category.replace(/\s*·\s*Fonte:.*$/i, '').trim()] ??
     Object.values(FOOD_EQUIVALENTS_BY_CATEGORY).flat();
 
   return pool

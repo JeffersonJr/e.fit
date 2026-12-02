@@ -14,6 +14,7 @@ import { DietPage } from '@/pages/DietPage';
 import { EditWorkoutPage } from '@/pages/EditWorkoutPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
+import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ProgressPage } from '@/pages/ProgressPage';
 import { AboutPage, ContactPage } from '@/pages/SecondaryPages';
 import { WeeklyRoutinePage } from '@/pages/WeeklyRoutinePage';
@@ -150,7 +151,7 @@ export function App() {
                     </WithShell>
                   }
                 />
-                <Route path="*" element={<Navigate to="/" replace />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </AuthGate>
           </BrowserRouter>

@@ -27,6 +27,7 @@ import {
   type SaveDietMealInput,
 } from '@/services/dietService';
 import { createId } from '@/services/localStore';
+import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
 import type { Diet, IngredientUnit } from '@/types';
 
 interface EditableVariant {
@@ -39,11 +40,13 @@ interface EditableVariant {
   carbs_g: number;
   fat_g: number;
   is_default: boolean;
+  autoNutrition?: boolean;
 }
 
 interface EditableIngredient {
   localId: string;
   category: string;
+  carbohydrateSource?: string;
   variants: EditableVariant[];
 }
 
@@ -116,6 +119,8 @@ export function DietPage() {
   const [saving, setSaving] = useState(false);
   const [pendingRemoveMeal, setPendingRemoveMeal] =
     useState<EditableMeal | null>(null);
+  const [separateCarbohydrates, setSeparateCarbohydrates] = useState(false);
+  const [foodSearch, setFoodSearch] = useState<Record<string, string>>({});
 
   const loadDiet = useCallback(async () => {
     if (!userId) return;
@@ -213,6 +218,8 @@ export function DietPage() {
 
   function openEditor(sourceDiet: Diet | null) {
     setEditorError(null);
+    setSeparateCarbohydrates(false);
+    setFoodSearch({});
     if (sourceDiet) {
       setEditName(sourceDiet.name);
       setEditDescription(sourceDiet.description ?? '');
@@ -225,7 +232,8 @@ export function DietPage() {
           notes: m.notes ?? '',
           ingredients: m.ingredients.map((ing) => ({
             localId: ing.id || createId(),
-            category: ing.category,
+            category: ing.category.replace(/\s*·\s*Fonte:.*$/i, ''),
+            carbohydrateSource: ing.category.match(/\s*·\s*Fonte:\s*(.*)$/i)?.[1] ?? '',
             variants: ing.variants.map((v) => ({
               localId: v.id || createId(),
               name: v.name,
@@ -236,6 +244,7 @@ export function DietPage() {
               carbs_g: v.carbs_g,
               fat_g: v.fat_g,
               is_default: v.is_default,
+              autoNutrition: false,
             })),
           })),
         }))
@@ -416,7 +425,7 @@ export function DietPage() {
       icon: m.icon || 'utensils',
       notes: m.notes.trim() || null,
       ingredients: m.ingredients.map((ing) => ({
-        category: ing.category.trim() || 'Outros',
+        category: `${ing.category.trim() || 'Outros'}${separateCarbohydrates && ing.carbohydrateSource?.trim() ? ` · Fonte: ${ing.carbohydrateSource.trim()}` : ing.carbohydrateSource?.trim() ? ` · Fonte: ${ing.carbohydrateSource.trim()}` : ''}`,
         variants: ing.variants
           .filter((v) => v.name.trim().length > 0)
           .map((v, idx) => ({
@@ -697,6 +706,7 @@ export function DietPage() {
 
               {/* Categorias / ingredientes */}
               <div className="space-y-3">
+                <label className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)]"><input type="checkbox" checked={separateCarbohydrates} onChange={(e) => setSeparateCarbohydrates(e.target.checked)} className="accent-emerald-500" />Separar carboidratos <span className="text-[var(--text-muted)]">(opcional)</span></label>
                 {meal.ingredients.map((ing) => (
                   <div
                     key={ing.localId}
@@ -726,6 +736,7 @@ export function DietPage() {
                       </button>
                     </div>
 
+                    {separateCarbohydrates && /^carboidratos/i.test(ing.category.trim()) && <label className="block text-[10px] font-semibold text-[var(--text-muted)]">Fonte do carboidrato (opcional)<select value={ing.carbohydrateSource ?? ''} onChange={(e) => setEditMeals((prev) => prev.map((item) => item.localId === meal.localId ? { ...item, ingredients: item.ingredients.map((ingredient) => ingredient.localId === ing.localId ? { ...ingredient, carbohydrateSource: e.target.value } : ingredient) } : item))} className="mt-1 h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"><option value="">Sem separação por fonte</option><option value="Grãos e cereais">Grãos e cereais</option><option value="Tubérculos">Tubérculos</option><option value="Frutas">Frutas</option><option value="Leguminosas">Leguminosas</option><option value="Outras fontes">Outras fontes</option></select></label>}
                     {ing.variants.map((v, vIdx) => (
                       <div
                         key={v.localId}
@@ -748,13 +759,19 @@ export function DietPage() {
                           </button>
                         </div>
 
+                        <div className="space-y-1.5">
+                          <input type="search" value={foodSearch[v.localId] ?? ''} onChange={(e) => setFoodSearch((prev) => ({ ...prev, [v.localId]: e.target.value }))} placeholder="Buscar na biblioteca nutricional" className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs" />
+                          {foodSearch[v.localId]?.trim() && <div className="flex flex-wrap gap-1">{NUTRITION_LIBRARY.filter((food) => food.name.toLowerCase().includes(foodSearch[v.localId].toLowerCase())).slice(0, 5).map((food) => <button key={food.name} type="button" onClick={() => { const macros = scaleNutrition(food, v.quantity); updateVariant(meal.localId, ing.localId, v.localId, { name: food.name, unit: food.unit, ...macros, autoNutrition: true }); setFoodSearch((prev) => ({ ...prev, [v.localId]: '' })); }} className="rounded-lg border border-emerald-500/25 px-2 py-1 text-[10px] text-emerald-600">{food.name}</button>)}</div>}
+                          <p className="text-[10px] text-[var(--text-muted)]">Valores aproximados por alimento; ajuste manualmente se necessário.</p>
+                        </div>
+
                         <div className="grid grid-cols-12 gap-2">
                           <input
                             type="text"
                             value={v.name}
                             onChange={(e) =>
                               updateVariant(meal.localId, ing.localId, v.localId, {
-                                name: e.target.value,
+                                name: e.target.value, autoNutrition: false,
                               })
                             }
                             placeholder="Alimento (ex: Aveia)"
@@ -768,6 +785,7 @@ export function DietPage() {
                             onChange={(e) =>
                               updateVariant(meal.localId, ing.localId, v.localId, {
                                 quantity: Number(e.target.value) || 0,
+                                ...(v.autoNutrition ? scaleNutrition(NUTRITION_LIBRARY.find((food) => food.name === v.name)!, Number(e.target.value) || 0) : {}),
                               })
                             }
                             className="tabular-nums col-span-3 h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-semibold"
@@ -798,7 +816,7 @@ export function DietPage() {
                               value={v.calories}
                               onChange={(e) =>
                                 updateVariant(meal.localId, ing.localId, v.localId, {
-                                  calories: Number(e.target.value) || 0,
+                                  calories: Number(e.target.value) || 0, autoNutrition: false,
                                 })
                               }
                               className="tabular-nums mt-0.5 h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs"
@@ -813,7 +831,7 @@ export function DietPage() {
                               value={v.protein_g}
                               onChange={(e) =>
                                 updateVariant(meal.localId, ing.localId, v.localId, {
-                                  protein_g: Number(e.target.value) || 0,
+                                  protein_g: Number(e.target.value) || 0, autoNutrition: false,
                                 })
                               }
                               className="tabular-nums mt-0.5 h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs"
@@ -828,7 +846,7 @@ export function DietPage() {
                               value={v.carbs_g}
                               onChange={(e) =>
                                 updateVariant(meal.localId, ing.localId, v.localId, {
-                                  carbs_g: Number(e.target.value) || 0,
+                                  carbs_g: Number(e.target.value) || 0, autoNutrition: false,
                                 })
                               }
                               className="tabular-nums mt-0.5 h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs"
@@ -843,7 +861,7 @@ export function DietPage() {
                               value={v.fat_g}
                               onChange={(e) =>
                                 updateVariant(meal.localId, ing.localId, v.localId, {
-                                  fat_g: Number(e.target.value) || 0,
+                                  fat_g: Number(e.target.value) || 0, autoNutrition: false,
                                 })
                               }
                               className="tabular-nums mt-0.5 h-8 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs"

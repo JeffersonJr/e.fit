@@ -216,6 +216,10 @@ export function EditWorkoutPage() {
     addExerciseFromCatalog(catalogSearch.trim() || 'Novo Exercício', 'Peito');
   }
 
+  function addCustomExercise() {
+    addExerciseFromCatalog('Exercício personalizado', 'Peito');
+  }
+
   function updateExercise(
     localId: string,
     patch: Partial<EditableExercise>
@@ -530,11 +534,11 @@ export function EditWorkoutPage() {
           </p>
           <button
             type="button"
-            onClick={() => setCatalogOpen(true)}
+            onClick={addCustomExercise}
             className="touch-target efit-gradient mt-4 inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-zinc-950"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Adicionar primeiro exercício
+            Exercício personalizado
           </button>
         </div>
       ) : (
@@ -710,6 +714,10 @@ export function EditWorkoutPage() {
               </article>
             );
           })}
+          <div className="efit-surface flex flex-col gap-2 rounded-2xl border border-dashed p-4 sm:flex-row">
+            <button type="button" onClick={addCustomExercise} className="touch-target efit-gradient inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-zinc-950"><Plus className="h-4 w-4"/>Exercício personalizado</button>
+            <button type="button" onClick={() => { setCatalogSearch(''); setCatalogOpen(true); }} className="touch-target inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] px-4 text-sm font-semibold text-[var(--text-secondary)]"><Search className="h-4 w-4"/>Escolher da biblioteca</button>
+          </div>
         </div>
       )}
 
