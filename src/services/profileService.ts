@@ -2,6 +2,33 @@ import { supabase } from '@/lib/supabase';
 import type { DailyActivityLevel, Profile, ProfileSex, TrainingLevel } from '@/types';
 import { readLocalUserData, writeLocalUserData } from './localStore';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function assertCurrentSupabaseUser(userId: string): Promise<void> {
+  if (!UUID_PATTERN.test(userId)) {
+    throw new Error('ID de usuário inválido. Atualize a sessão e tente novamente.');
+  }
+  if (!supabase) return;
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  if (!data.session?.user || data.session.user.id !== userId) {
+    throw new Error('A sessão mudou ou expirou. Entre novamente para carregar seu perfil.');
+  }
+}
+
+function throwProfileRequestError(error: { code?: string; message?: string }): never {
+  if (
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    /column .* does not exist|could not find .* column/i.test(error.message ?? '')
+  ) {
+    throw new Error(
+      'O schema de profiles no Supabase está desatualizado. Aplique as migrations pendentes do projeto, incluindo a normalização de profiles.id e os campos de onboarding, e tente novamente.'
+    );
+  }
+  throw error;
+}
+
 export function getOnboardingStorageKey(userId: string): string {
   return `onboarding_done_${userId}`;
 }
@@ -29,13 +56,15 @@ export async function getProfile(userId: string): Promise<Profile | null> {
     return store.profile;
   }
 
+  await assertCurrentSupabaseUser(userId);
+
   const { data, error } = await supabase
     .from('profiles')
     .select('*')
     .eq('id', userId)
     .maybeSingle();
 
-  if (error) throw error;
+  if (error) throwProfileRequestError(error);
   return (data as Profile | null) ?? null;
 }
 
@@ -57,6 +86,8 @@ export async function updateProfileLevel(
     return updated;
   }
 
+  await assertCurrentSupabaseUser(userId);
+
   const { data, error } = await supabase
     .from('profiles')
     .upsert(
@@ -71,7 +102,7 @@ export async function updateProfileLevel(
     .select('*')
     .single();
 
-  if (error) throw error;
+  if (error) throwProfileRequestError(error);
   return data as Profile;
 }
 
@@ -88,13 +119,15 @@ export async function updateProfileSex(
     return;
   }
 
+  await assertCurrentSupabaseUser(userId);
+
   const { data, error } = await supabase
     .from('profiles')
     .update({ sex })
     .eq('id', userId)
     .select('id')
     .maybeSingle();
-  if (error) throw error;
+  if (error) throwProfileRequestError(error);
   if (!data) throw new Error('Perfil não encontrado ou sem permissão para atualizar.');
 }
 
@@ -115,11 +148,13 @@ export async function syncOnboardingCompletion(
     return;
   }
 
+  await assertCurrentSupabaseUser(userId);
+
   const { error } = await supabase
     .from('profiles')
     .upsert(
       { id: userId, onboarding_done: true, ...(level ? { level } : {}) },
       { onConflict: 'id' }
     );
-  if (error) throw error;
+  if (error) throwProfileRequestError(error);
 }

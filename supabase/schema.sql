@@ -40,6 +40,21 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default timezone('utc', now())
 );
 
+-- Keep compatibility with early installations that named the auth link user_id.
+-- The canonical profile key is id, matching auth.users.id and the RLS policies below.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles' and column_name = 'user_id'
+  ) and not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles' and column_name = 'id'
+  ) then
+    alter table public.profiles rename column user_id to id;
+  end if;
+end $$;
+
 alter table public.profiles add column if not exists sex text check (sex in ('male', 'female'));
 alter table public.profiles add column if not exists age_years smallint check (age_years between 13 and 100);
 alter table public.profiles add column if not exists height_cm numeric(5, 1) check (height_cm between 100 and 250);
