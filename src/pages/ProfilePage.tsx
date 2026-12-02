@@ -4,6 +4,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import { updateProfileSex } from '@/services/profileService';
 import type { ProfileSex } from '@/types';
 
@@ -66,9 +67,7 @@ export function ProfilePage() {
           : 'Seu e-mail foi atualizado.'
       );
     } catch (error) {
-      setEmailError(
-        error instanceof Error ? error.message : 'Não foi possível alterar o e-mail.'
-      );
+      setEmailError(friendlyRequestError(error, 'Não foi possível alterar o e-mail.'));
     } finally {
       setEmailBusy(false);
     }
@@ -96,9 +95,7 @@ export function ProfilePage() {
       setConfirmPassword('');
       setPasswordMessage('Senha alterada com sucesso.');
     } catch (error) {
-      setPasswordError(
-        error instanceof Error ? error.message : 'Não foi possível alterar a senha.'
-      );
+      setPasswordError(friendlyRequestError(error, 'Não foi possível alterar a senha.'));
     } finally {
       setPasswordBusy(false);
     }

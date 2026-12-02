@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import { getOrCreateLocalUserId } from '@/services/localStore';
 import {
   getProfile,
@@ -30,6 +31,8 @@ interface AuthContextValue {
   retryAuth: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, name?: string) => Promise<void>;
+  resendConfirmation: (email: string) => Promise<void>;
+  requestPasswordRecovery: (email: string) => Promise<void>;
   updateEmail: (email: string) => Promise<boolean>;
   updatePassword: (password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -38,7 +41,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
+  return friendlyRequestError(error, fallback);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -49,10 +52,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const profileRequest = useRef(0);
   const authRevision = useRef(0);
+  const pendingProfileLoads = useRef(new Map<string, Promise<Profile | null>>());
 
   const loadProfileForUser = useCallback(async (uid: string, onboardingRequired = true) => {
+    const pending = pendingProfileLoads.current.get(uid);
+    if (pending) return pending;
     const request = ++profileRequest.current;
-    const loaded = await getProfile(uid);
+    const profilePromise = getProfile(uid);
+    pendingProfileLoads.current.set(uid, profilePromise);
+    let loaded: Profile | null;
+    try {
+      loaded = await profilePromise;
+    } finally {
+      if (pendingProfileLoads.current.get(uid) === profilePromise) {
+        pendingProfileLoads.current.delete(uid);
+      }
+    }
     if (request !== profileRequest.current) return loaded;
 
     const locallyCompleted = isOnboardingMarkedLocally(uid);
@@ -170,7 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     if (!supabase) return;
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw error;
+    if (error) throw new Error(friendlyRequestError(error, 'Não foi possível entrar. Confira seus dados e tente novamente.'));
   }, []);
 
   const signUpWithEmail = useCallback(
@@ -186,10 +201,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           },
         },
       });
-      if (error) throw error;
+      if (error) throw new Error(friendlyRequestError(error, 'Não foi possível criar sua conta. Tente novamente.'));
     },
     []
   );
+
+  const resendConfirmation = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Reenvio de confirmação exige uma conta Supabase.');
+    const { error } = await supabase.auth.resend({ type: 'signup', email });
+    if (error) throw new Error(friendlyRequestError(error, 'Não foi possível reenviar a confirmação. Tente novamente.'));
+  }, []);
+
+  const requestPasswordRecovery = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Recuperação de senha exige uma conta Supabase.');
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw new Error(friendlyRequestError(error, 'Não foi possível enviar o link de recuperação. Tente novamente.'));
+  }, []);
 
   const updateEmail = useCallback(async (email: string) => {
     if (!supabase) throw new Error('Alteração de e-mail exige uma conta Supabase.');
@@ -197,7 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       { email },
       { emailRedirectTo: `${window.location.origin}/profile` }
     );
-    if (error) throw error;
+    if (error) throw new Error(friendlyRequestError(error, 'Não foi possível solicitar a troca de e-mail.'));
     if (data.user) setSupabaseUser(data.user);
     return data.user?.email !== email;
   }, []);
@@ -205,7 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updatePassword = useCallback(async (password: string) => {
     if (!supabase) throw new Error('Alteração de senha exige uma conta Supabase.');
     const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw error;
+    if (error) throw new Error(friendlyRequestError(error, 'Não foi possível alterar a senha.'));
   }, []);
 
   const signOut = useCallback(async () => {
@@ -241,6 +270,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         retryAuth: initializeAuth,
         signInWithEmail,
         signUpWithEmail,
+        resendConfirmation,
+        requestPasswordRecovery,
         updateEmail,
         updatePassword,
         signOut,
