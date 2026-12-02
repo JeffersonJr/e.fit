@@ -1,5 +1,6 @@
 import { INITIAL_WORKOUT_SEED } from '@/data/onboardingSeed';
 import { supabase } from '@/lib/supabase';
+import { getProfile, isOnboardingMarkedLocally } from './profileService';
 import type { Workout, WorkoutExercise, WorkoutSet, WorkoutSource } from '@/types';
 import { createId, readLocalUserData, writeLocalUserData } from './localStore';
 
@@ -399,6 +400,10 @@ export async function archiveWorkout(
 export async function deleteWorkout(userId: string, workoutId: string): Promise<void> {
   if (!supabase) {
     const store = readLocalUserData(userId);
+    const exists = store.workouts.some(
+      (workout) => workout.id === workoutId && workout.user_id === userId
+    );
+    if (!exists) throw new Error('Este treino não está mais salvo neste dispositivo.');
     writeLocalUserData(userId, {
       ...store,
       workouts: store.workouts.filter(
@@ -408,19 +413,29 @@ export async function deleteWorkout(userId: string, workoutId: string): Promise<
     return;
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('workouts')
     .delete()
     .eq('id', workoutId)
-    .eq('user_id', userId);
+    .eq('user_id', userId)
+    .select('id')
+    .maybeSingle();
 
   if (error) throw error;
+  if (!data) throw new Error('O treino não foi encontrado ou não pôde ser excluído.');
 }
 
-export async function createInitialWorkout(userId: string): Promise<Workout> {
+export async function createInitialWorkout(userId: string): Promise<Workout | null> {
   const existing = await listWorkouts(userId, { includeArchived: true });
   const alreadyExists = existing.find((w) => w.name === INITIAL_WORKOUT_SEED.name);
   if (alreadyExists) return alreadyExists;
+
+  // A conclusão do onboarding serve como flag persistida de que o seed já foi
+  // processado. Lista vazia pode significar exclusão deliberada, não primeiro uso.
+  const profile = await getProfile(userId);
+  if (profile?.onboarding_done || profile?.level || isOnboardingMarkedLocally(userId)) {
+    return null;
+  }
 
   return createWorkout(userId, {
     name: INITIAL_WORKOUT_SEED.name,

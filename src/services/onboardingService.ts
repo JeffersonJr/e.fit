@@ -1,6 +1,11 @@
 import type { TrainingLevel } from '@/types';
 import { createInitialDiet } from './dietService';
-import { markOnboardingLocally, updateProfileLevel } from './profileService';
+import {
+  getProfile,
+  isOnboardingMarkedLocally,
+  markOnboardingLocally,
+  updateProfileLevel,
+} from './profileService';
 import { createInitialWorkout } from './workoutService';
 
 export interface CompleteOnboardingResult {
@@ -22,28 +27,34 @@ export async function completeOnboarding(
   level: TrainingLevel
 ): Promise<CompleteOnboardingResult> {
   const warnings: string[] = [];
-
-  await updateProfileLevel(userId, level);
-  markOnboardingLocally(userId);
+  const profile = await getProfile(userId);
+  const isFirstOnboarding = !(
+    profile?.onboarding_done || profile?.level || isOnboardingMarkedLocally(userId)
+  );
 
   let workoutCreated = false;
   let dietCreated = false;
 
-  try {
-    await createInitialWorkout(userId);
-    workoutCreated = true;
-  } catch (err) {
-    console.warn('[e.fit] Falha ao criar treino inicial no onboarding:', err);
-    warnings.push('Não foi possível criar o treino de exemplo agora.');
+  if (isFirstOnboarding) {
+    try {
+      const workout = await createInitialWorkout(userId);
+      workoutCreated = Boolean(workout);
+    } catch (err) {
+      console.warn('[e.fit] Falha ao criar treino inicial no onboarding:', err);
+      warnings.push('Não foi possível criar o treino de exemplo agora.');
+    }
+
+    try {
+      await createInitialDiet(userId);
+      dietCreated = true;
+    } catch (err) {
+      console.warn('[e.fit] Falha ao criar dieta inicial no onboarding:', err);
+      warnings.push('Não foi possível criar a dieta de exemplo agora.');
+    }
   }
 
-  try {
-    await createInitialDiet(userId);
-    dietCreated = true;
-  } catch (err) {
-    console.warn('[e.fit] Falha ao criar dieta inicial no onboarding:', err);
-    warnings.push('Não foi possível criar a dieta de exemplo agora.');
-  }
+  await updateProfileLevel(userId, level);
+  markOnboardingLocally(userId);
 
   return {
     profileUpdated: true,

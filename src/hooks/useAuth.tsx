@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -13,6 +14,7 @@ import {
   getProfile,
   isOnboardingMarkedLocally,
   markOnboardingLocally,
+  syncOnboardingCompletion,
 } from '@/services/profileService';
 import type { Profile } from '@/types';
 
@@ -21,98 +23,148 @@ interface AuthContextValue {
   supabaseUser: User | null;
   profile: Profile | null;
   loading: boolean;
+  authError: string | null;
   isLocalFallback: boolean;
   onboardingDone: boolean;
   refreshProfile: () => Promise<void>;
+  retryAuth: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, name?: string) => Promise<void>;
+  updateEmail: (email: string) => Promise<boolean>;
+  updatePassword: (password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const profileRequest = useRef(0);
+  const authRevision = useRef(0);
 
-  const loadProfileForUser = useCallback(async (uid: string) => {
-    try {
-      const loaded = await getProfile(uid);
-      setProfile(loaded);
-      if (loaded?.onboarding_done) {
-        markOnboardingLocally(uid);
+  const loadProfileForUser = useCallback(async (uid: string, onboardingRequired = true) => {
+    const request = ++profileRequest.current;
+    const loaded = await getProfile(uid);
+    if (request !== profileRequest.current) return loaded;
+
+    const locallyCompleted = isOnboardingMarkedLocally(uid);
+    const completed = Boolean(
+      locallyCompleted || loaded?.onboarding_done || loaded?.level || !onboardingRequired
+    );
+    setProfile(loaded && completed ? { ...loaded, onboarding_done: true } : loaded);
+
+    if (completed) {
+      markOnboardingLocally(uid);
+      if (loaded && !loaded.onboarding_done && isSupabaseConfigured) {
+        void syncOnboardingCompletion(uid, loaded.level).catch((error) => {
+          console.warn('[e.fit] Não foi possível sincronizar a conclusão do onboarding:', error);
+        });
       }
-    } catch (err) {
-      console.warn('[e.fit] Falha ao carregar perfil:', err);
-      setProfile(null);
     }
+    return loaded;
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-
-    async function init() {
+  const initializeAuth = useCallback(async () => {
+    const revisionAtStart = authRevision.current;
+    const initializationRequest = ++profileRequest.current;
+    setLoading(true);
+    setAuthError(null);
+    try {
       if (!supabase || !isSupabaseConfigured) {
         const localUid = getOrCreateLocalUserId();
-        if (!mounted) return;
         setUserId(localUid);
         setSupabaseUser(null);
         await loadProfileForUser(localUid);
-        if (mounted) setLoading(false);
         return;
       }
 
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!mounted) return;
-
-      const currentUser = session?.user ?? null;
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (initializationRequest !== profileRequest.current) return;
+      const currentUser = data.session?.user ?? null;
       setSupabaseUser(currentUser);
       setUserId(currentUser?.id ?? null);
-
-      if (currentUser?.id) {
-        await loadProfileForUser(currentUser.id);
+      if (currentUser) {
+        await loadProfileForUser(
+          currentUser.id,
+          currentUser.user_metadata?.efit_onboarding_required === true
+        );
       } else {
+        profileRequest.current += 1;
         setProfile(null);
       }
-
-      if (mounted) setLoading(false);
+    } catch (error) {
+      setAuthError(
+        errorMessage(error, 'Não foi possível verificar sua sessão e seu perfil.')
+      );
+    } finally {
+      if (revisionAtStart === authRevision.current) setLoading(false);
     }
+  }, [loadProfileForUser]);
 
-    void init();
-
-    if (!supabase) {
-      return () => {
-        mounted = false;
-      };
-    }
+  useEffect(() => {
+    void initializeAuth();
+    if (!supabase) return;
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') return;
+      authRevision.current += 1;
       const currentUser = session?.user ?? null;
       setSupabaseUser(currentUser);
       setUserId(currentUser?.id ?? null);
-      if (currentUser?.id) {
-        void loadProfileForUser(currentUser.id);
-      } else {
+      setAuthError(null);
+
+      if (!currentUser) {
         setProfile(null);
+        setLoading(false);
+        return;
       }
+
+      if (event === 'TOKEN_REFRESHED') return;
+      setLoading(true);
+      const eventRequest = ++profileRequest.current;
+      // Supabase auth callbacks run under an internal lock; defer profile I/O.
+      setTimeout(() => {
+        if (eventRequest !== profileRequest.current) return;
+        void loadProfileForUser(
+          currentUser.id,
+          currentUser.user_metadata?.efit_onboarding_required === true
+        )
+          .catch((error) => {
+            setAuthError(
+              errorMessage(error, 'Não foi possível carregar seu perfil.')
+            );
+          })
+          .finally(() => setLoading(false));
+      }, 0);
     });
 
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, [loadProfileForUser]);
+    return () => subscription.unsubscribe();
+  }, [initializeAuth, loadProfileForUser]);
 
   const refreshProfile = useCallback(async () => {
     if (!userId) return;
-    await loadProfileForUser(userId);
+    setLoading(true);
+    setAuthError(null);
+    try {
+      await loadProfileForUser(userId);
+    } catch (error) {
+      const message = errorMessage(error, 'Não foi possível carregar seu perfil.');
+      setAuthError(message);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
   }, [loadProfileForUser, userId]);
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
@@ -128,7 +180,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email,
         password,
         options: {
-          data: { name: name?.trim() || email.split('@')[0] },
+          data: {
+            name: name?.trim() || email.split('@')[0],
+            efit_onboarding_required: true,
+          },
         },
       });
       if (error) throw error;
@@ -136,15 +191,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const updateEmail = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Alteração de e-mail exige uma conta Supabase.');
+    const { data, error } = await supabase.auth.updateUser(
+      { email },
+      { emailRedirectTo: `${window.location.origin}/profile` }
+    );
+    if (error) throw error;
+    if (data.user) setSupabaseUser(data.user);
+    return data.user?.email !== email;
+  }, []);
+
+  const updatePassword = useCallback(async (password: string) => {
+    if (!supabase) throw new Error('Alteração de senha exige uma conta Supabase.');
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+  }, []);
+
   const signOut = useCallback(async () => {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+    profileRequest.current += 1;
+    setSupabaseUser(null);
+    setUserId(null);
     setProfile(null);
+    setAuthError(null);
+    setLoading(false);
   }, []);
 
   const onboardingDone = Boolean(
-    userId && (isOnboardingMarkedLocally(userId) || profile?.onboarding_done)
+    userId &&
+      (isOnboardingMarkedLocally(userId) ||
+        profile?.onboarding_done ||
+        profile?.level)
   );
 
   return (
@@ -154,11 +234,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         supabaseUser,
         profile,
         loading,
+        authError,
         isLocalFallback: !isSupabaseConfigured,
         onboardingDone,
         refreshProfile,
+        retryAuth: initializeAuth,
         signInWithEmail,
         signUpWithEmail,
+        updateEmail,
+        updatePassword,
         signOut,
       }}
     >
@@ -169,8 +253,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth deve ser usado dentro de AuthProvider.');
-  }
+  if (!ctx) throw new Error('useAuth deve ser usado dentro de AuthProvider.');
   return ctx;
 }

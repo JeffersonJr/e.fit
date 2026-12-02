@@ -15,6 +15,7 @@ import { EditWorkoutPage } from '@/pages/EditWorkoutPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { ProfilePage } from '@/pages/ProfilePage';
 import { ProgressPage } from '@/pages/ProgressPage';
 import { AboutPage, ContactPage } from '@/pages/SecondaryPages';
 import { WeeklyRoutinePage } from '@/pages/WeeklyRoutinePage';
@@ -33,6 +34,12 @@ function DashboardEntry() {
   );
 }
 
+function OnboardingEntry() {
+  const { onboardingDone } = useAuth();
+  if (onboardingDone) return <Navigate to="/" replace />;
+  return <OnboardingPage />;
+}
+
 function WithShell({ children }: { children: ReactNode }) {
   return <AppShell>{children}</AppShell>;
 }
@@ -45,7 +52,7 @@ export function App() {
           <BrowserRouter>
             <AuthGate>
               <Routes>
-                <Route path="/onboarding" element={<OnboardingPage />} />
+                <Route path="/onboarding" element={<OnboardingEntry />} />
                 <Route path="/" element={<DashboardEntry />} />
                 <Route
                   path="/workouts"
@@ -132,6 +139,14 @@ export function App() {
                   element={
                     <WithShell>
                       <ProgressPage />
+                    </WithShell>
+                  }
+                />
+                <Route
+                  path="/profile"
+                  element={
+                    <WithShell>
+                      <ProfilePage />
                     </WithShell>
                   }
                 />

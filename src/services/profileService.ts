@@ -62,3 +62,29 @@ export async function updateProfileLevel(
   if (error) throw error;
   return data as Profile;
 }
+
+export async function syncOnboardingCompletion(
+  userId: string,
+  level: TrainingLevel | null
+): Promise<void> {
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    const updated = {
+      ...store.profile,
+      onboarding_done: true,
+      ...(level ? { level } : {}),
+      updated_at: new Date().toISOString(),
+    };
+    writeLocalUserData(userId, { ...store, profile: updated });
+    markOnboardingLocally(userId);
+    return;
+  }
+
+  const { error } = await supabase
+    .from('profiles')
+    .upsert(
+      { id: userId, onboarding_done: true, ...(level ? { level } : {}) },
+      { onConflict: 'id' }
+    );
+  if (error) throw error;
+}

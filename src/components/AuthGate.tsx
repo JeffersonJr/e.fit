@@ -3,11 +3,11 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { BrandLogo } from './BrandLogo';
-import { LoadingState } from './StateViews';
+import { ErrorState, LoadingState } from './StateViews';
 import { ThemeToggle } from './ThemeToggle';
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { userId, loading, isLocalFallback, signInWithEmail, signUpWithEmail } = useAuth();
+  const { userId, loading, authError, retryAuth, isLocalFallback, signInWithEmail, signUpWithEmail } = useAuth();
   const { showToast } = useToast();
   const { pathname } = useLocation();
 
@@ -23,6 +23,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-primary)] p-4">
         <div className="w-full max-w-sm">
           <LoadingState message="Preparando seu espaço e.fit..." />
+        </div>
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-primary)] p-4">
+        <div className="w-full max-w-md">
+          <ErrorState title="Não foi possível verificar sua conta" message={authError} onRetry={() => void retryAuth()} />
         </div>
       </div>
     );

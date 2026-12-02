@@ -4,11 +4,10 @@ import {
   History,
   Home,
   Info,
-  LogOut,
   Mail,
   PlusCircle,
   Ruler,
-  Sparkles,
+  UserRound,
   TrendingUp,
   Utensils,
 } from 'lucide-react';
@@ -27,16 +26,16 @@ const PRIMARY_NAV = [
 ];
 
 const SECONDARY_NAV = [
+  { to: '/profile', label: 'Perfil e conta', icon: UserRound },
   { to: '/weekly-routine', label: 'Rotina Semanal', icon: CalendarDays },
   { to: '/history', label: 'Histórico', icon: History },
   { to: '/body-metrics', label: 'Métricas Corporais', icon: Ruler },
-  { to: '/onboarding', label: 'Perfil & Nível', icon: Sparkles },
   { to: '/about', label: 'Sobre', icon: Info },
   { to: '/contact', label: 'Contato', icon: Mail },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { supabaseUser, signOut, isLocalFallback } = useAuth();
+  const { supabaseUser, isLocalFallback } = useAuth();
 
   return (
     <div className="min-h-dvh bg-[var(--bg-primary)] text-[var(--text-primary)]">
@@ -103,17 +102,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <ThemeToggle className="flex-1 justify-start" />
-            {!isLocalFallback && supabaseUser && (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                aria-label="Sair da conta"
-                title="Sair"
-                className="touch-target flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[var(--text-secondary)] hover:text-red-500"
-              >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
           </div>
           <p className="px-1 text-[11px] text-[var(--text-muted)]">
             {isLocalFallback
@@ -129,6 +117,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandLogo size="sm" />
         </Link>
         <div className="flex items-center gap-2">
+          <Link
+            to="/profile"
+            aria-label="Abrir perfil e configurações da conta"
+            title="Perfil e conta"
+            className="touch-target flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-emerald-500"
+          >
+            <UserRound className="h-4 w-4" aria-hidden="true" />
+          </Link>
           <ThemeToggle compact />
         </div>
       </header>
@@ -150,8 +146,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link to="/contact" className="hover:text-[var(--text-primary)]">
                 Contato
               </Link>
-              <Link to="/onboarding" className="hover:text-[var(--text-primary)]">
-                Onboarding
+              <Link to="/profile" className="hover:text-[var(--text-primary)]">
+                Perfil
               </Link>
             </div>
           </div>

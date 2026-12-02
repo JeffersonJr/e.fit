@@ -236,7 +236,7 @@ export function WorkoutsPage() {
       <div
         role="region"
         aria-label="Filtrar por grupo muscular"
-        className="flex gap-2 overflow-x-auto pb-1"
+        className="horizontal-chip-list -mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2"
       >
         {muscleFilters.map((muscle) => {
           const active = selectedMuscle === muscle;
@@ -245,7 +245,7 @@ export function WorkoutsPage() {
               key={muscle}
               type="button"
               onClick={() => setSelectedMuscle(muscle)}
-              className={`touch-target shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+              className={`touch-target inline-flex snap-start items-center whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs leading-4 font-semibold transition-colors ${
                 active
                   ? 'efit-gradient border-transparent text-zinc-950'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

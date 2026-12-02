@@ -758,7 +758,7 @@ export function EditWorkoutPage() {
           aria-label="Selecionar exercício"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
-          <div className="efit-surface flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border p-5 shadow-2xl sm:rounded-3xl">
+          <div className="efit-surface flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-extrabold text-[var(--text-primary)]">
                 Adicionar Exercício
@@ -787,13 +787,17 @@ export function EditWorkoutPage() {
               />
             </div>
 
-            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+            <div
+              role="region"
+              aria-label="Filtrar por grupo muscular"
+              className="horizontal-chip-list -mx-2 mt-3 flex snap-x gap-2 overflow-x-auto px-2 pb-2"
+            >
               {['Todos', ...MUSCLE_GROUPS].map((mg) => (
                 <button
                   key={mg}
                   type="button"
                   onClick={() => setCatalogMuscle(mg)}
-                  className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                  className={`inline-flex min-h-10 shrink-0 snap-start items-center whitespace-nowrap rounded-xl px-3 py-2 text-xs leading-4 font-semibold ${
                     catalogMuscle === mg
                       ? 'efit-gradient text-zinc-950'
                       : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
@@ -814,8 +818,8 @@ export function EditWorkoutPage() {
                   }
                   className="touch-target flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-left hover:border-emerald-500/40"
                 >
-                  <div>
-                    <p className="text-sm font-bold text-[var(--text-primary)]">
+                  <div className="min-w-0 flex-1 pr-2">
+                    <p className="line-clamp-2 text-left text-sm font-bold leading-5 text-[var(--text-primary)]">
                       {item.name}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">
