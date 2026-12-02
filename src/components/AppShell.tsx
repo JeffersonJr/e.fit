@@ -137,7 +137,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <footer className="mx-auto mt-14 w-full max-w-4xl border-t border-[var(--border-subtle)] pt-6 text-xs text-[var(--text-muted)]">
           <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <span>
-              <strong className="text-[var(--text-primary)]">e.fit</strong> · powered by evolves
+              <strong className="text-[var(--text-primary)]">e.fit</strong> · powered by{' '}
+              <a href="https://evolves.site" target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-emerald-600 dark:hover:text-emerald-400">
+                evolves.site
+              </a>
             </span>
             <div className="flex flex-wrap items-center gap-4">
               <Link to="/about" className="hover:text-[var(--text-primary)]">

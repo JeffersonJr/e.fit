@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  ChevronDown,
   Copy,
   CopyPlus,
   GripVertical,
@@ -72,6 +73,7 @@ export function EditWorkoutPage() {
   const [estimatedDuration, setEstimatedDuration] = useState(45);
   const [source, setSource] = useState<WorkoutSource>('custom');
   const [exercises, setExercises] = useState<EditableExercise[]>([]);
+  const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
 
   const [previousLoads, setPreviousLoads] = useState<
     Record<string, PreviousExerciseLoad>
@@ -104,8 +106,7 @@ export function EditWorkoutPage() {
           setDescription(tpl.description);
           setEstimatedDuration(tpl.estimated_duration_min);
           setSource('template');
-          setExercises(
-            tpl.exercises.map((ex) => ({
+          const templateExercises = tpl.exercises.map((ex) => ({
               localId: createId(),
               exercise_id: null,
               exercise_name: ex.exercise_name,
@@ -122,8 +123,9 @@ export function EditWorkoutPage() {
                 tempo_under_tension: '',
                 notes: '',
               })),
-            }))
-          );
+            }));
+          setExercises(templateExercises);
+          setExpandedExercises(templateExercises[0] ? { [templateExercises[0].localId]: true } : {});
           setLoading(false);
           return;
         }
@@ -134,6 +136,7 @@ export function EditWorkoutPage() {
       setEstimatedDuration(45);
       setSource('custom');
       setExercises([]);
+      setExpandedExercises({});
       setLoading(false);
       return;
     }
@@ -150,8 +153,7 @@ export function EditWorkoutPage() {
       setDescription(workout.description ?? '');
       setEstimatedDuration(workout.estimated_duration_min);
       setSource(workout.source);
-      setExercises(
-        workout.exercises.map((ex) => ({
+      const loadedExercises = workout.exercises.map((ex) => ({
           localId: ex.id || createId(),
           exercise_id: ex.exercise_id,
           exercise_name: ex.exercise_name,
@@ -168,8 +170,9 @@ export function EditWorkoutPage() {
             tempo_under_tension: s.tempo_under_tension ?? '',
             notes: s.notes ?? '',
           })),
-        }))
-      );
+        }));
+      setExercises(loadedExercises);
+      setExpandedExercises(loadedExercises[0] ? { [loadedExercises[0].localId]: true } : {});
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : 'Erro ao carregar treino.'
@@ -207,6 +210,7 @@ export function EditWorkoutPage() {
       sets: [makeDefaultSet()],
     };
     setExercises((prev) => [...prev, newExercise]);
+    setExpandedExercises({ [newExercise.localId]: true });
     setValidationError(null);
     setCatalogOpen(false);
     setCatalogSearch('');
@@ -230,18 +234,19 @@ export function EditWorkoutPage() {
   }
 
   function copyExercise(index: number) {
+    const target = exercises[index];
+    if (!target) return;
+    const cloned: EditableExercise = {
+      ...target,
+      localId: createId(),
+      sets: target.sets.map((s) => ({ ...s, localId: createId() })),
+    };
     setExercises((prev) => {
-      const target = prev[index];
-      if (!target) return prev;
-      const cloned: EditableExercise = {
-        ...target,
-        localId: createId(),
-        sets: target.sets.map((s) => ({ ...s, localId: createId() })),
-      };
       const next = [...prev];
       next.splice(index + 1, 0, cloned);
       return next;
     });
+    setExpandedExercises({ [cloned.localId]: true });
     showToast({ type: 'info', title: 'Exercício copiado' });
   }
 
@@ -260,6 +265,11 @@ export function EditWorkoutPage() {
     setExercises((prev) =>
       prev.filter((ex) => ex.localId !== pendingRemoveExercise.localId)
     );
+    setExpandedExercises((prev) => {
+      const next = { ...prev };
+      delete next[pendingRemoveExercise.localId];
+      return next;
+    });
     setPendingRemoveExercise(null);
   }
 
@@ -566,7 +576,7 @@ export function EditWorkoutPage() {
               >
                 {/* Cabeçalho do exercício */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
                     <span
                       title="Arrastar para reordenar"
                       className="cursor-grab text-[var(--text-muted)] active:cursor-grabbing"
@@ -576,6 +586,19 @@ export function EditWorkoutPage() {
                     <span className="tabular-nums rounded-lg bg-emerald-500/15 px-2 py-0.5 text-xs font-extrabold text-emerald-500">
                       #{index + 1}
                     </span>
+                    <button
+                      type="button"
+                      aria-expanded={Boolean(expandedExercises[ex.localId])}
+                      aria-controls={`exercise-editor-${ex.localId}`}
+                      onClick={() => setExpandedExercises((prev) => prev[ex.localId] ? {} : { [ex.localId]: true })}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-1 text-left"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-bold text-[var(--text-primary)]">{ex.exercise_name || 'Exercício sem nome'}</span>
+                        <span className="block truncate text-[10px] text-[var(--text-muted)]">{ex.muscle_group} · {ex.sets.length} {ex.sets.length === 1 ? 'série' : 'séries'}</span>
+                      </span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${expandedExercises[ex.localId] ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -620,8 +643,9 @@ export function EditWorkoutPage() {
                   </div>
                 </div>
 
+                {expandedExercises[ex.localId] && <div id={`exercise-editor-${ex.localId}`} className="mt-3">
                 {/* Campos do exercício */}
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                       Nome do exercício
@@ -711,6 +735,7 @@ export function EditWorkoutPage() {
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Adicionar Série
                 </button>
+                </div>}
               </article>
             );
           })}

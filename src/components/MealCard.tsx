@@ -1,9 +1,11 @@
 import {
   Apple,
   ArrowLeftRight,
+  ChevronDown,
   Clock,
   Coffee,
   Dumbbell,
+  Edit3,
   Moon,
   Sun,
   Utensils,
@@ -132,6 +134,7 @@ interface MealCardProps {
   onSelectOptionIndex: (index: number) => void;
   selectedVariants: Record<string, string>;
   onSelectVariant: (ingredientId: string, variantId: string) => void;
+  onEditMeal?: (mealId: string) => void;
 }
 
 export function MealCard({
@@ -140,8 +143,10 @@ export function MealCard({
   onSelectOptionIndex,
   selectedVariants,
   onSelectVariant,
+  onEditMeal,
 }: MealCardProps) {
   const [equivalentsForId, setEquivalentsForId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const safeIdx = Math.min(selectedOptionIndex, group.options.length - 1);
   const currentOption = group.options[safeIdx] ?? group.options[0];
@@ -166,15 +171,15 @@ export function MealCard({
     <article className="efit-surface rounded-2xl border p-4 sm:p-5">
       {/* Topo: nome-base, horário, ícone e quantidade de itens da opção selecionada */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <button type="button" aria-expanded={expanded} aria-controls={`meal-content-${group.key}`} onClick={() => setExpanded((value) => !value)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
             <Icon className="h-5 w-5" aria-hidden="true" />
           </span>
-          <div>
-            <h2 className="text-base font-bold text-[var(--text-primary)]">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-base font-bold text-[var(--text-primary)]">
               {group.baseName}
-            </h2>
-            <div className="tabular-nums mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+            </span>
+            <span className="tabular-nums mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 {meal.time}
@@ -183,13 +188,14 @@ export function MealCard({
               <span>
                 {itemCount} {itemCount === 1 ? 'item' : 'itens'}
               </span>
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+          <ChevronDown className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
 
         {/* Macros da refeição */}
-        {macros.calories > 0 && (
-          <div className="tabular-nums flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {macros.calories > 0 && <div className="tabular-nums flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             <span className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[var(--text-primary)]">
               {macros.calories} kcal
             </span>
@@ -202,8 +208,9 @@ export function MealCard({
             <span className="rounded-lg bg-amber-500/10 px-2 py-1 text-amber-500">
               G {macros.fat}g
             </span>
-          </div>
-        )}
+          </div>}
+          {onEditMeal && <button type="button" onClick={() => onEditMeal(meal.id)} aria-label={`Editar ${meal.name}`} title="Editar esta refeição" className="touch-target inline-flex items-center justify-center rounded-xl border border-[var(--border-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-emerald-600"><Edit3 className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Editar</span></button>}
+        </div>
       </div>
 
       {/* Pílulas horizontais para grupos "- Opção N" (estado local apenas) */}
@@ -211,7 +218,7 @@ export function MealCard({
         <div
           role="tablist"
           aria-label={`Opções de ${group.baseName}`}
-          className="mt-3 flex gap-2 overflow-x-auto pb-1"
+          className="horizontal-chip-list -mx-1 mt-3 flex snap-x gap-2 overflow-x-auto px-1 pb-2"
         >
           {group.options.map((opt, idx) => {
             const isSelected = idx === safeIdx;
@@ -222,7 +229,7 @@ export function MealCard({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => onSelectOptionIndex(idx)}
-                className={`touch-target shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                className={`touch-target inline-flex shrink-0 snap-start items-center whitespace-nowrap rounded-full px-3.5 py-2 text-xs leading-4 font-bold transition-colors ${
                   isSelected
                     ? 'efit-gradient text-zinc-950 shadow-xs'
                     : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -235,6 +242,7 @@ export function MealCard({
         </div>
       )}
 
+      <div id={`meal-content-${group.key}`} hidden={!expanded}>
       {meal.notes && (
         <p className="mt-3 rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-xs text-[var(--text-secondary)]">
           {meal.notes}
@@ -327,6 +335,7 @@ export function MealCard({
             </div>
           );
         })}
+      </div>
       </div>
     </article>
   );

@@ -1,4 +1,6 @@
 import { Copy, Trash2 } from 'lucide-react';
+import { useId } from 'react';
+import { InfoTooltip } from '@/components/InfoTooltip';
 import type { SetType } from '@/types';
 
 export const SET_TYPE_OPTIONS: Array<{
@@ -69,6 +71,7 @@ interface ExerciseSetRowEditProps {
 type ExerciseSetRowProps = ExerciseSetRowReadonlyProps | ExerciseSetRowEditProps;
 
 export function ExerciseSetRow(props: ExerciseSetRowProps) {
+  const inputId = useId();
   const typeInfo =
     SET_TYPE_OPTIONS.find((opt) => opt.value === props.set.set_type) ??
     SET_TYPE_OPTIONS[2];
@@ -226,10 +229,12 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
       {/* Campos de progressão: RPE, RIR, Tempo sob tensão e observação */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div>
-          <label title="RPE mede o esforço percebido de 1 a 10. 10 representa esforço máximo; 8 costuma indicar que ainda caberiam poucas repetições." className="mb-1 block cursor-help text-[11px] font-medium text-[var(--text-muted)]">
-            RPE (1–10) <span aria-hidden="true">ⓘ</span>
-          </label>
+          <div className="mb-1 flex items-center gap-1">
+            <label htmlFor={`${inputId}-rpe`} className="text-[11px] font-medium text-[var(--text-muted)]">RPE (1–10)</label>
+            <InfoTooltip label="RPE" description="Escala de esforço percebido de 1 a 10. RPE 10 representa esforço máximo; RPE 8 costuma indicar que ainda caberiam cerca de duas repetições." />
+          </div>
           <input
+            id={`${inputId}-rpe`}
             type="number"
             min={1}
             max={10}
@@ -246,10 +251,12 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
           />
         </div>
         <div>
-          <label title="RIR é o número estimado de repetições que ainda conseguiria fazer ao terminar a série. 0 significa que não sobraria nenhuma." className="mb-1 block cursor-help text-[11px] font-medium text-[var(--text-muted)]">
-            RIR <span aria-hidden="true">ⓘ</span>
-          </label>
+          <div className="mb-1 flex items-center gap-1">
+            <label htmlFor={`${inputId}-rir`} className="text-[11px] font-medium text-[var(--text-muted)]">RIR</label>
+            <InfoTooltip label="RIR" description="Repetições em reserva: quantas repetições você estima que ainda conseguiria fazer ao terminar a série. RIR 0 significa que não sobrariam repetições." />
+          </div>
           <input
+            id={`${inputId}-rir`}
             type="number"
             min={0}
             max={10}
@@ -266,10 +273,12 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
           />
         </div>
         <div>
-          <label title="Use quatro números em segundos: descida (fase excêntrica), pausa alongada, subida (fase concêntrica) e pausa contraída. Ex.: 3-1-1-0." className="mb-1 block cursor-help text-[11px] font-medium text-[var(--text-muted)]">
-            Tempo sob tensão <span aria-hidden="true">ⓘ</span>
-          </label>
+          <div className="mb-1 flex items-center gap-1">
+            <label htmlFor={`${inputId}-tut`} className="text-[11px] font-medium text-[var(--text-muted)]">Tempo sob tensão</label>
+            <InfoTooltip label="Tempo sob tensão" description="Quatro tempos em segundos: descida, pausa na posição alongada, subida e pausa contraída. Exemplo 3-1-1-0: desça em 3 s, pause 1 s, suba em 1 s e não pause no final." />
+          </div>
           <input
+            id={`${inputId}-tut`}
             type="text"
             placeholder="Ex: 3-1-1-0"
             value={set.tempo_under_tension}

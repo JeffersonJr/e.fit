@@ -393,9 +393,9 @@ export function HistoryPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Detalhes da sessão"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-4"
+          className="px-safe fixed inset-0 z-50 flex items-end justify-center bg-black/60 pt-safe pb-safe backdrop-blur-xs sm:items-center sm:p-4"
         >
-          <div className="efit-surface flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border p-5 shadow-2xl sm:rounded-3xl">
+          <div className="efit-surface flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl border p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-extrabold text-[var(--text-primary)]">

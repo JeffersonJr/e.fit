@@ -28,12 +28,23 @@ create table if not exists public.profiles (
   avatar_url text,
   goal text check (goal in ('hypertrophy', 'strength', 'endurance', 'fat_loss', 'general_fitness')),
   level text check (level in ('beginner', 'intermediate', 'advanced')),
+  sex text check (sex in ('male', 'female')),
+  age_years smallint check (age_years between 13 and 100),
+  height_cm numeric(5, 1) check (height_cm between 100 and 250),
+  weight_kg numeric(6, 2) check (weight_kg between 25 and 400),
+  activity_level text check (activity_level in ('light', 'moderate', 'heavy')),
   equipment text[] not null default '{}',
   notification_preferences jsonb not null default '{"workout_reminders": false, "rest_timer_sound": true}'::jsonb,
   onboarding_done boolean not null default false,
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now())
 );
+
+alter table public.profiles add column if not exists sex text check (sex in ('male', 'female'));
+alter table public.profiles add column if not exists age_years smallint check (age_years between 13 and 100);
+alter table public.profiles add column if not exists height_cm numeric(5, 1) check (height_cm between 100 and 250);
+alter table public.profiles add column if not exists weight_kg numeric(6, 2) check (weight_kg between 25 and 400);
+alter table public.profiles add column if not exists activity_level text check (activity_level in ('light', 'moderate', 'heavy'));
 
 drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at

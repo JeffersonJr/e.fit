@@ -34,6 +34,7 @@ import {
 } from '@/services/localStore';
 import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
 import type { Diet, IngredientUnit } from '@/types';
+import type { NutritionFood } from '@/data/nutritionLibrary';
 
 interface EditableVariant {
   localId: string;
@@ -99,6 +100,11 @@ function getPackageReference(name: string, unit: IngredientUnit) {
     return { size: 12, label: 'dúzia' };
   }
   return null;
+}
+
+function findNutritionFood(foods: NutritionFood[], name: string): NutritionFood | undefined {
+  const normalized = name.trim().toLocaleLowerCase('pt-BR');
+  return normalized ? foods.find((food) => food.name.trim().toLocaleLowerCase('pt-BR') === normalized) : undefined;
 }
 
 function summarizeMealMacros(meal: EditableMeal) {
@@ -256,6 +262,45 @@ export function DietPage() {
     [diet]
   );
 
+  const nutritionFoods = useMemo(() => {
+    const foods = new Map<string, NutritionFood>(NUTRITION_LIBRARY.map((food) => [food.name.toLocaleLowerCase('pt-BR'), food]));
+    const savedVariants = (diet?.meals ?? []).flatMap((meal) => meal.ingredients.flatMap((ingredient) => ingredient.variants));
+    const editingVariants = editMeals.flatMap((meal) => meal.ingredients.flatMap((ingredient) => ingredient.variants));
+    for (const variant of [...savedVariants, ...editingVariants]) {
+      if (!variant.name.trim()) continue;
+      foods.set(variant.name.trim().toLocaleLowerCase('pt-BR'), {
+        name: variant.name.trim(),
+        basis: variant.quantity > 0 ? variant.quantity : 100,
+        unit: variant.unit,
+        calories: variant.calories,
+        protein_g: variant.protein_g,
+        carbs_g: variant.carbs_g,
+        fat_g: variant.fat_g,
+      });
+    }
+    return Array.from(foods.values());
+  }, [diet, editMeals]);
+
+  const editDailyTotals = useMemo(() => {
+    const selected = new Map<string, { meal: EditableMeal; rank: number }>();
+    for (const meal of editMeals) {
+      const option = meal.name.trim().match(/^(.+?)\s*-\s*Opção\s+(\d+)$/i);
+      const key = option ? `group:${option[1].trim().toLocaleLowerCase('pt-BR')}` : `single:${meal.localId}`;
+      const rank = option ? Number(option[2]) : 0;
+      const current = selected.get(key);
+      if (!current || rank < current.rank) selected.set(key, { meal, rank });
+    }
+    return Array.from(selected.values()).reduce((sum, { meal }) => {
+      const macros = summarizeMealMacros(meal);
+      return {
+        calories: sum.calories + macros.calories,
+        protein: sum.protein + macros.protein,
+        carbs: sum.carbs + macros.carbs,
+        fat: sum.fat + macros.fat,
+      };
+    }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
+  }, [editMeals]);
+
   // Totais diários considerando a opção selecionada de cada card e variante escolhida
   const dailyTotals = useMemo(() => {
     let calories = 0;
@@ -352,7 +397,7 @@ export function DietPage() {
     [shoppingItems, shoppingPeriod, shoppingInventory]
   );
 
-  function openEditor(sourceDiet: Diet | null) {
+  function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
     setEditorError(null);
     setSeparateCarbohydrates(false);
     setFoodSearch({});
@@ -379,12 +424,14 @@ export function DietPage() {
               carbs_g: v.carbs_g,
               fat_g: v.fat_g,
               is_default: v.is_default,
-              autoNutrition: false,
+              autoNutrition: Boolean(findNutritionFood(nutritionFoods, v.name)),
             })),
           })),
         }));
       setEditMeals(editableMeals);
-      setExpandedMeals(Object.fromEntries(editableMeals.map((meal) => [meal.localId, true])));
+      const focusedMealLocalId = editableMeals.find((meal) => meal.localId === focusMealId)?.localId;
+      const firstMealLocalId = editableMeals[0]?.localId;
+      setExpandedMeals(Object.fromEntries(editableMeals.map((meal) => [meal.localId, meal.localId === (focusedMealLocalId ?? firstMealLocalId)])));
     } else {
       setEditName('Minha Dieta');
       setEditDescription('');
@@ -528,6 +575,33 @@ export function DietPage() {
     );
   }
 
+  function setDefaultVariant(
+    mealLocalId: string,
+    ingLocalId: string,
+    varLocalId: string
+  ) {
+    setEditMeals((prev) =>
+      prev.map((m) =>
+        m.localId === mealLocalId
+          ? {
+              ...m,
+              ingredients: m.ingredients.map((ing) =>
+                ing.localId === ingLocalId
+                  ? {
+                      ...ing,
+                      variants: ing.variants.map((v) => ({
+                        ...v,
+                        is_default: v.localId === varLocalId,
+                      })),
+                    }
+                  : ing
+              ),
+            }
+          : m
+      )
+    );
+  }
+
   function removeVariant(
     mealLocalId: string,
     ingLocalId: string,
@@ -542,7 +616,12 @@ export function DietPage() {
                 ing.localId === ingLocalId && ing.variants.length > 1
                   ? {
                       ...ing,
-                      variants: ing.variants.filter((v) => v.localId !== varLocalId),
+                      variants: (() => {
+                        const remaining = ing.variants.filter((v) => v.localId !== varLocalId);
+                        return remaining.some((v) => v.is_default)
+                          ? remaining
+                          : remaining.map((v, index) => ({ ...v, is_default: index === 0 }));
+                      })(),
                     }
                   : ing
               ),
@@ -571,7 +650,7 @@ export function DietPage() {
         category: `${ing.category.trim() || 'Outros'}${separateCarbohydrates && ing.carbohydrateSource?.trim() ? ` · Fonte: ${ing.carbohydrateSource.trim()}` : ing.carbohydrateSource?.trim() ? ` · Fonte: ${ing.carbohydrateSource.trim()}` : ''}`,
         variants: ing.variants
           .filter((v) => v.name.trim().length > 0)
-          .map((v, idx) => ({
+          .map((v) => ({
             name: v.name.trim(),
             quantity: Math.max(0, Number(v.quantity) || 0),
             unit: v.unit,
@@ -579,7 +658,7 @@ export function DietPage() {
             protein_g: Math.max(0, Number(v.protein_g) || 0),
             carbs_g: Math.max(0, Number(v.carbs_g) || 0),
             fat_g: Math.max(0, Number(v.fat_g) || 0),
-            is_default: idx === 0 ? true : v.is_default,
+            is_default: v.is_default,
           })),
       })),
     }));
@@ -729,6 +808,13 @@ export function DietPage() {
               placeholder="Objetivo calórico ou orientações gerais"
               className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-sm"
             />
+          </div>
+        </section>
+
+        <section aria-label="Totais nutricionais atuais da dieta" className="efit-surface rounded-2xl border p-3">
+          <p className="mb-2 text-xs font-bold text-[var(--text-secondary)]">Total diário estimado · usa a primeira opção de cada refeição alternativa</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[['Calorias', `${Math.round(editDailyTotals.calories)} kcal`], ['Proteínas', `${Math.round(editDailyTotals.protein * 10) / 10} g`], ['Carboidratos', `${Math.round(editDailyTotals.carbs * 10) / 10} g`], ['Gorduras', `${Math.round(editDailyTotals.fat * 10) / 10} g`]].map(([label, value]) => <div key={label} className="rounded-xl bg-[var(--bg-elevated)] px-3 py-2"><p className="text-[10px] text-[var(--text-muted)]">{label}</p><p className="tabular-nums text-sm font-extrabold text-[var(--text-primary)]">{value}</p></div>)}
           </div>
         </section>
 
@@ -935,26 +1021,34 @@ export function DietPage() {
                         key={v.localId}
                         className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-2"
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-bold text-[var(--text-muted)]">
                             Variante {vIdx + 1}
                           </span>
-                          <button
-                            type="button"
-                            disabled={ing.variants.length <= 1}
-                            onClick={() =>
-                              removeVariant(meal.localId, ing.localId, v.localId)
-                            }
-                            aria-label="Remover variante"
-                            className="text-xs text-[var(--text-muted)] hover:text-red-500 disabled:opacity-30"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setDefaultVariant(meal.localId, ing.localId, v.localId)}
+                              aria-pressed={v.is_default}
+                              className={`min-h-9 rounded-full border px-2.5 text-[10px] font-bold ${v.is_default ? 'border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)]'}`}
+                            >
+                              {v.is_default ? 'Principal' : 'Usar como principal'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={ing.variants.length <= 1}
+                              onClick={() => removeVariant(meal.localId, ing.localId, v.localId)}
+                              aria-label="Remover variante"
+                              className="touch-target flex items-center justify-center text-xs text-[var(--text-muted)] hover:text-red-500 disabled:opacity-30"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
 
                         <div className="space-y-1.5">
                           <input type="search" value={foodSearch[v.localId] ?? ''} onChange={(e) => setFoodSearch((prev) => ({ ...prev, [v.localId]: e.target.value }))} placeholder="Buscar na biblioteca nutricional" className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs" />
-                          {foodSearch[v.localId]?.trim() && <div className="flex flex-wrap gap-1">{NUTRITION_LIBRARY.filter((food) => food.name.toLowerCase().includes(foodSearch[v.localId].toLowerCase())).slice(0, 5).map((food) => <button key={food.name} type="button" onClick={() => { const macros = scaleNutrition(food, v.quantity); updateVariant(meal.localId, ing.localId, v.localId, { name: food.name, unit: food.unit, ...macros, autoNutrition: true }); setFoodSearch((prev) => ({ ...prev, [v.localId]: '' })); }} className="rounded-lg border border-emerald-500/25 px-2 py-1 text-[10px] text-emerald-600">{food.name}</button>)}</div>}
+                          {foodSearch[v.localId]?.trim() && <div className="flex flex-wrap gap-1">{nutritionFoods.filter((food) => food.name.toLowerCase().includes(foodSearch[v.localId].toLowerCase())).slice(0, 6).map((food) => <button key={food.name} type="button" onClick={() => { const macros = scaleNutrition(food, v.quantity); updateVariant(meal.localId, ing.localId, v.localId, { name: food.name, unit: food.unit, ...macros, autoNutrition: true }); setFoodSearch((prev) => ({ ...prev, [v.localId]: '' })); }} className="touch-target max-w-full whitespace-normal rounded-lg border border-emerald-500/25 px-2 py-1 text-left text-[10px] leading-4 text-emerald-700 dark:text-emerald-300">{food.name}</button>)}</div>}
                           <p className="text-[10px] text-[var(--text-muted)]">Valores aproximados por alimento; ajuste manualmente se necessário.</p>
                         </div>
 
@@ -978,7 +1072,7 @@ export function DietPage() {
                             onChange={(e) =>
                               updateVariant(meal.localId, ing.localId, v.localId, {
                                 quantity: Number(e.target.value) || 0,
-                                ...(v.autoNutrition ? scaleNutrition(NUTRITION_LIBRARY.find((food) => food.name === v.name)!, Number(e.target.value) || 0) : {}),
+                                ...(v.autoNutrition && findNutritionFood(nutritionFoods, v.name) ? scaleNutrition(findNutritionFood(nutritionFoods, v.name)!, Number(e.target.value) || 0) : {}),
                               })
                             }
                             className="tabular-nums col-span-3 h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-semibold"
@@ -1216,6 +1310,7 @@ export function DietPage() {
               setSelectedOptions((prev) => ({ ...prev, [group.key]: idx }))
             }
             selectedVariants={selectedVariants}
+            onEditMeal={(mealId) => openEditor(diet, mealId)}
             onSelectVariant={(ingId, varId) =>
               setSelectedVariants((prev) => ({ ...prev, [ingId]: varId }))
             }
@@ -1229,9 +1324,9 @@ export function DietPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Lista de Compras"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-4"
+          className="px-safe fixed inset-0 z-50 flex items-end justify-center bg-black/60 pt-safe pb-safe backdrop-blur-xs sm:items-center sm:p-4"
         >
-          <div className="efit-surface flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-3xl border p-5 shadow-2xl sm:rounded-3xl">
+          <div className="efit-surface flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-3xl border p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ShoppingCart className="h-5 w-5 text-emerald-500" aria-hidden="true" />
@@ -1331,7 +1426,7 @@ export function DietPage() {
                                   [item.key]: e.target.value as 'quantity' | 'package',
                                 }))
                               }
-                              className="mt-1 h-7 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 text-[10px] text-[var(--text-primary)]"
+                              className="mt-1 h-7 w-full max-w-[min(44vw,10rem)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 pr-6 text-[10px] text-[var(--text-primary)]"
                             >
                               <option value="quantity">Em {item.unit}</option>
                               <option value="package">

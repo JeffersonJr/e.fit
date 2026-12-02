@@ -26,6 +26,7 @@ export function WorkoutsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<string>('Todos');
   const [showArchived, setShowArchived] = useState(false);
+  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('oldest');
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Workout | null>(null);
@@ -91,8 +92,11 @@ export function WorkoutsPage() {
       }
 
       return true;
+    }).sort((a, b) => {
+      const difference = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      return sortOrder === 'oldest' ? difference : -difference;
     });
-  }, [searchQuery, selectedMuscle, showArchived, workouts]);
+  }, [searchQuery, selectedMuscle, showArchived, sortOrder, workouts]);
 
   async function handleDuplicate(workout: Workout) {
     if (!userId || busyId) return;
@@ -255,6 +259,14 @@ export function WorkoutsPage() {
             </button>
           );
         })}
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor="workout-sort" className="text-xs font-semibold text-[var(--text-secondary)]">Ordenar treinos</label>
+        <select id="workout-sort" value={sortOrder} onChange={(event) => setSortOrder(event.target.value as 'oldest' | 'newest')} className="touch-target max-w-[min(68vw,19rem)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
+          <option value="oldest">Mais antigo → mais novo</option>
+          <option value="newest">Mais novo → mais antigo</option>
+        </select>
       </div>
 
       {loading ? (

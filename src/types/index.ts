@@ -7,6 +7,9 @@ export type TrainingGoal =
   | 'fat_loss'
   | 'general_fitness';
 
+export type ProfileSex = 'male' | 'female';
+export type DailyActivityLevel = 'light' | 'moderate' | 'heavy';
+
 export type SetType = 'warmup' | 'feeder' | 'work' | 'top';
 
 export type WorkoutSource = 'custom' | 'template' | 'ai';
@@ -29,6 +32,11 @@ export interface Profile {
   avatar_url: string | null;
   goal: TrainingGoal | null;
   level: TrainingLevel | null;
+  sex: ProfileSex | null;
+  age_years: number | null;
+  height_cm: number | null;
+  weight_kg: number | null;
+  activity_level: DailyActivityLevel | null;
   equipment: string[];
   notification_preferences: NotificationPreferences;
   onboarding_done: boolean;

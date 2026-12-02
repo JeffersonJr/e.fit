@@ -1,5 +1,6 @@
 import { Camera, Plus, Ruler, Save, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { LineTrendChart, type ChartPoint } from '@/components/MiniCharts';
 import { MetricCard } from '@/components/StatCards';
@@ -99,7 +100,7 @@ function parseOptionalNum(raw: string): number | null {
 }
 
 export function BodyMetricsPage() {
-  const { userId } = useAuth();
+  const { userId, profile } = useAuth();
   const { showToast } = useToast();
 
   const [metrics, setMetrics] = useState<BodyMetric[]>([]);
@@ -167,6 +168,11 @@ export function BodyMetricsPage() {
   function handlePhotoUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      showToast({ type: 'warning', title: 'Formato de imagem não aceito', description: 'Use uma imagem JPEG, PNG ou WebP.' });
+      e.target.value = '';
+      return;
+    }
     if (file.size > 2 * 1024 * 1024) {
       showToast({
         type: 'warning',
@@ -320,14 +326,15 @@ export function BodyMetricsPage() {
         <div className="mb-4">
           <h2 className="text-base font-extrabold text-[var(--text-primary)]">Mapa de medidas</h2>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">Toque em um ponto ou região para ver a referência e registrar a medida.</p>
+          {!profile?.sex && <p className="mt-2 rounded-xl bg-sky-500/10 px-3 py-2 text-xs text-[var(--text-secondary)]">Exibindo uma silhueta neutra. Defina seu perfil corporal para personalizar o vetor. <Link to="/profile" className="font-bold text-sky-600 underline dark:text-sky-400">Ir ao Perfil</Link></p>}
         </div>
         <div className="grid items-center gap-4 sm:grid-cols-[minmax(150px,0.75fr)_1.25fr]">
           <div className="mx-auto w-full max-w-[220px]">
-            <svg viewBox="0 0 200 460" role="img" aria-label="Silhueta frontal com pontos interativos para medidas corporais" className="mx-auto h-[300px] w-full sm:h-[360px]">
-              <g fill="var(--text-muted)" opacity="0.24" stroke="var(--text-secondary)" strokeWidth="2">
+            <svg viewBox="0 0 200 460" role="img" aria-label={`Silhueta ${profile?.sex === 'female' ? 'feminina' : profile?.sex === 'male' ? 'masculina' : 'neutra'} com pontos interativos para medidas corporais`} className="mx-auto h-[300px] w-full sm:h-[360px]">
+              <g fill="var(--text-muted)" opacity="0.22" stroke="var(--text-secondary)" strokeWidth="2" strokeLinejoin="round">
                 <circle cx="100" cy="48" r="25" />
-                <path d="M88 74 L112 74 L116 100 Q142 105 150 124 L138 228 Q135 248 122 260 L126 302 L142 438 Q144 449 132 451 L114 451 L98 323 L84 451 L65 451 Q54 449 58 438 L75 302 L78 260 Q65 248 62 228 L50 124 Q58 105 84 100 Z" />
-                <path d="M53 120 Q39 125 35 149 L20 229 Q18 240 27 242 Q36 244 40 233 L59 164 M147 120 Q161 125 165 149 L180 229 Q182 240 173 242 Q164 244 160 233 L141 164" />
+                {profile?.sex === 'female' ? <path d="M89 74 L111 74 L115 97 Q132 102 140 117 L148 151 Q151 162 145 177 L136 207 Q132 221 137 233 Q141 243 150 250 Q156 256 148 263 L126 271 L130 302 L143 438 Q144 449 132 451 L113 451 L99 322 L85 451 L66 451 Q54 449 57 438 L71 302 L74 271 L52 263 Q44 256 50 250 Q59 243 63 233 Q68 221 64 207 L55 177 Q49 162 52 151 L60 117 Q68 102 85 97 Z" /> : <path d="M88 74 L112 74 L116 100 Q142 105 150 124 L138 228 Q135 248 122 260 L126 302 L142 438 Q144 449 132 451 L114 451 L98 323 L84 451 L65 451 Q54 449 58 438 L75 302 L78 260 Q65 248 62 228 L50 124 Q58 105 84 100 Z" />}
+                <path d={profile?.sex === 'female' ? 'M59 119 Q41 124 36 150 L21 229 Q19 240 28 242 Q37 244 41 233 L61 166 M141 119 Q159 124 164 150 L179 229 Q181 240 172 242 Q163 244 159 233 L139 166' : 'M53 120 Q39 125 35 149 L20 229 Q18 240 27 242 Q36 244 40 233 L59 164 M147 120 Q161 125 165 149 L180 229 Q182 240 173 242 Q164 244 160 233 L141 164'} />
               </g>
               {[133, 185, 216, 249].map((y) => <line key={y} x1="67" x2="133" y1={y} y2={y} stroke="var(--border-strong)" strokeDasharray="3 4" opacity="0.85" />)}
               {MEASUREMENT_REGIONS.map((region) => {
@@ -443,7 +450,7 @@ export function BodyMetricsPage() {
                     Escolher foto
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handlePhotoUpload}
                       className="hidden"
                     />

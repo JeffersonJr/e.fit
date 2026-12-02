@@ -7,6 +7,16 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#F8FAFC" />
+    <script>
+      try {
+        const savedTheme = localStorage.getItem('efit_theme');
+        const effectiveTheme = savedTheme === 'light' || savedTheme === 'dark'
+          ? savedTheme
+          : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = effectiveTheme;
+        if (effectiveTheme === 'dark') document.documentElement.classList.add('dark');
+      } catch (_) {}
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="e.fit" />
@@ -20,8 +30,8 @@
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="/assets/index-fUGgoKAs.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CYZbYEF_.css">
+    <script type="module" crossorigin src="/assets/index-DopL2C9O.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CeXJSgQJ.css">
   </head>
   <body class="antialiased">
     <div id="root"></div>

@@ -62,6 +62,11 @@ export function readLocalUserData(userId: string): LocalUserData {
       avatar_url: null,
       goal: null,
       level: null,
+      sex: null,
+      age_years: null,
+      height_cm: null,
+      weight_kg: null,
+      activity_level: null,
       equipment: [],
       notification_preferences: {
         workout_reminders: false,

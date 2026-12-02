@@ -88,7 +88,8 @@ export async function saveDiet(
       const mealId = createId();
       const ingredients: MealIngredient[] = m.ingredients.map((ing, ingIndex) => {
         const ingredientId = createId();
-        const variants: IngredientVariant[] = ing.variants.map((v, vIndex) => ({
+      const defaultVariantIndex = ing.variants.findIndex((v) => v.is_default);
+      const variants: IngredientVariant[] = ing.variants.map((v, vIndex) => ({
           id: createId(),
           ingredient_id: ingredientId,
           name: v.name,
@@ -98,7 +99,7 @@ export async function saveDiet(
           protein_g: v.protein_g,
           carbs_g: v.carbs_g,
           fat_g: v.fat_g,
-          is_default: v.is_default || vIndex === 0,
+          is_default: defaultVariantIndex < 0 ? vIndex === 0 : vIndex === defaultVariantIndex,
           order_index: vIndex,
           created_at: now,
         }));
@@ -211,6 +212,7 @@ export async function saveDiet(
       if (ingErr) throw ingErr;
 
       if (ing.variants.length > 0) {
+        const defaultVariantIndex = ing.variants.findIndex((v) => v.is_default);
         const { error: varErr } = await supabase
           .from('ingredient_variants')
           .insert(
@@ -223,7 +225,7 @@ export async function saveDiet(
               protein_g: v.protein_g,
               carbs_g: v.carbs_g,
               fat_g: v.fat_g,
-              is_default: v.is_default || vIndex === 0,
+              is_default: defaultVariantIndex < 0 ? vIndex === 0 : vIndex === defaultVariantIndex,
               order_index: vIndex,
             }))
           );

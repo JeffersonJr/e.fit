@@ -1,20 +1,24 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, LogOut, Mail, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import { KeyRound, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
+import { updateProfileSex } from '@/services/profileService';
+import type { ProfileSex } from '@/types';
 
 export function ProfilePage() {
   const {
     supabaseUser,
+    userId,
     profile,
     isLocalFallback,
+    refreshProfile,
     updateEmail,
     updatePassword,
     signOut,
   } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const { showToast } = useToast();
 
   const [email, setEmail] = useState('');
@@ -28,9 +32,24 @@ export function ProfilePage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [sexSaving, setSexSaving] = useState(false);
 
   const currentEmail = supabaseUser?.email ?? profile?.email ?? null;
   const canManageAuth = Boolean(!isLocalFallback && supabaseUser);
+
+  async function handleSexChange(value: string) {
+    if (!userId || sexSaving) return;
+    setSexSaving(true);
+    try {
+      await updateProfileSex(userId, value ? value as ProfileSex : null);
+      await refreshProfile();
+      showToast({ type: 'success', title: 'Perfil corporal atualizado' });
+    } catch (error) {
+      showToast({ type: 'error', title: 'Não foi possível atualizar o perfil', description: error instanceof Error ? error.message : 'Tente novamente.' });
+    } finally {
+      setSexSaving(false);
+    }
+  }
 
   async function handleEmailChange(event: FormEvent) {
     event.preventDefault();
@@ -158,6 +177,18 @@ export function ProfilePage() {
       </section>
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+        <h2 className="text-sm font-extrabold text-[var(--text-primary)]">Perfil corporal</h2>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">Essa escolha ajusta a silhueta e o cálculo de referência exibidos no app.</p>
+        <label htmlFor="profile-sex" className="mt-3 block text-xs font-semibold text-[var(--text-secondary)]">Perfil para métricas</label>
+        <select id="profile-sex" value={profile?.sex ?? ''} disabled={sexSaving} onChange={(event) => void handleSexChange(event.target.value)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60">
+          <option value="">Ainda não definido</option>
+          <option value="female">Mulher</option>
+          <option value="male">Homem</option>
+        </select>
+        {sexSaving && <p role="status" className="mt-2 text-xs text-[var(--text-muted)]">Salvando preferência...</p>}
+      </section>
+
+      <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-600">
             <KeyRound className="h-5 w-5" aria-hidden="true" />
@@ -195,17 +226,17 @@ export function ProfilePage() {
       <section className="efit-surface flex flex-wrap items-center justify-between gap-4 rounded-3xl border p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600">
-            {theme === 'light' ? <Sun className="h-5 w-5" aria-hidden="true" /> : <Moon className="h-5 w-5" aria-hidden="true" />}
+            {theme === 'system' ? <Monitor className="h-5 w-5" aria-hidden="true" /> : resolvedTheme === 'light' ? <Sun className="h-5 w-5" aria-hidden="true" /> : <Moon className="h-5 w-5" aria-hidden="true" />}
           </span>
           <div>
             <h2 className="text-sm font-extrabold text-[var(--text-primary)]">Aparência</h2>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">Preferência salva neste dispositivo.</p>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">Sistema acompanha o tema do seu dispositivo; sua escolha fica salva neste aparelho.</p>
           </div>
         </div>
         <div className="flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1" aria-label="Tema da interface">
-          {(['light', 'dark'] as const).map((mode) => (
+          {(['system', 'light', 'dark'] as const).map((mode) => (
             <button key={mode} type="button" aria-pressed={theme === mode} onClick={() => setTheme(mode)} className={`touch-target rounded-lg px-3 text-xs font-bold ${theme === mode ? 'efit-gradient text-zinc-950' : 'text-[var(--text-secondary)]'}`}>
-              {mode === 'light' ? 'Claro' : 'Escuro'}
+              {mode === 'system' ? 'Sistema' : mode === 'light' ? 'Claro' : 'Escuro'}
             </button>
           ))}
         </div>

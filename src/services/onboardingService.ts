@@ -5,6 +5,7 @@ import {
   isOnboardingMarkedLocally,
   markOnboardingLocally,
   updateProfileLevel,
+  type OnboardingProfileDetails,
 } from './profileService';
 import { createInitialWorkout } from './workoutService';
 
@@ -24,7 +25,8 @@ export interface CompleteOnboardingResult {
  */
 export async function completeOnboarding(
   userId: string,
-  level: TrainingLevel
+  level: TrainingLevel,
+  details: OnboardingProfileDetails
 ): Promise<CompleteOnboardingResult> {
   const warnings: string[] = [];
   const profile = await getProfile(userId);
@@ -53,7 +55,7 @@ export async function completeOnboarding(
     }
   }
 
-  await updateProfileLevel(userId, level);
+  await updateProfileLevel(userId, level, details);
   markOnboardingLocally(userId);
 
   return {

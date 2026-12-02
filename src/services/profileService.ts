@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import type { Profile, TrainingLevel } from '@/types';
+import type { DailyActivityLevel, Profile, ProfileSex, TrainingLevel } from '@/types';
 import { readLocalUserData, writeLocalUserData } from './localStore';
 
 export function getOnboardingStorageKey(userId: string): string {
@@ -12,6 +12,15 @@ export function isOnboardingMarkedLocally(userId: string): boolean {
 
 export function markOnboardingLocally(userId: string): void {
   localStorage.setItem(getOnboardingStorageKey(userId), 'true');
+}
+
+export interface OnboardingProfileDetails {
+  name: string;
+  age_years: number;
+  height_cm: number;
+  weight_kg: number;
+  sex: ProfileSex;
+  activity_level: DailyActivityLevel;
 }
 
 export async function getProfile(userId: string): Promise<Profile | null> {
@@ -32,12 +41,14 @@ export async function getProfile(userId: string): Promise<Profile | null> {
 
 export async function updateProfileLevel(
   userId: string,
-  level: TrainingLevel
+  level: TrainingLevel,
+  details?: OnboardingProfileDetails
 ): Promise<Profile> {
   if (!supabase) {
     const store = readLocalUserData(userId);
     const updated: Profile = {
       ...store.profile,
+      ...(details ?? {}),
       level,
       onboarding_done: true,
       updated_at: new Date().toISOString(),
@@ -51,6 +62,7 @@ export async function updateProfileLevel(
     .upsert(
       {
         id: userId,
+        ...(details ?? {}),
         level,
         onboarding_done: true,
       },
@@ -61,6 +73,29 @@ export async function updateProfileLevel(
 
   if (error) throw error;
   return data as Profile;
+}
+
+export async function updateProfileSex(
+  userId: string,
+  sex: ProfileSex | null
+): Promise<void> {
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    writeLocalUserData(userId, {
+      ...store,
+      profile: { ...store.profile, sex, updated_at: new Date().toISOString() },
+    });
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ sex })
+    .eq('id', userId)
+    .select('id')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('Perfil não encontrado ou sem permissão para atualizar.');
 }
 
 export async function syncOnboardingCompletion(
