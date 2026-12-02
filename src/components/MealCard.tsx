@@ -37,7 +37,16 @@ export interface MealGroup {
   options: MealOptionItem[];
 }
 
-const OPTION_PATTERN = /^(.+?)\s*-\s*(Opção\s+\d+)$/i;
+const OPTION_PATTERN = /^(.+?)\s*-\s*Opção\s+(\d+)$/i;
+
+function formatOptionLabel(optionNumber: string): string {
+  return `Opção ${optionNumber}`;
+}
+
+function optionRank(label: string): number {
+  const match = label.match(/(\d+)/);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
 
 /**
  * Agrupa refeições que seguem o padrão "Nome - Opção 1", "Nome - Opção 2" etc.
@@ -51,7 +60,7 @@ export function groupDietMeals(meals: DietMeal[]): MealGroup[] {
     const match = meal.name.trim().match(OPTION_PATTERN);
     if (match) {
       const baseName = match[1].trim();
-      const optionLabel = match[2].trim();
+      const optionLabel = formatOptionLabel(match[2]);
       const normalizedKey = baseName.toLowerCase();
       const existingIdx = groupIndexByBase.get(normalizedKey);
 
@@ -73,6 +82,12 @@ export function groupDietMeals(meals: DietMeal[]): MealGroup[] {
         isOptionGroup: false,
         options: [{ optionLabel: '', meal }],
       });
+    }
+  }
+
+  for (const group of groups) {
+    if (group.isOptionGroup) {
+      group.options.sort((a, b) => optionRank(a.optionLabel) - optionRank(b.optionLabel));
     }
   }
 
@@ -202,7 +217,7 @@ export function MealCard({
             const isSelected = idx === safeIdx;
             return (
               <button
-                key={`${meal.id}-${opt.optionLabel}-${idx}`}
+                key={opt.meal.id}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}

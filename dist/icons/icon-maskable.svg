@@ -1,0 +1,23 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="512" height="512" fill="#09090B" />
+  <defs>
+    <linearGradient id="efitGradMask" x1="112" y1="104" x2="400" y2="408" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="50%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M256 112L380.71 184V328L256 400L131.29 328V184L256 112Z"
+    stroke="url(#efitGradMask)"
+    stroke-width="28"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M256 176L325.28 216V296L256 336L186.72 296V216L256 176Z"
+    stroke="url(#efitGradMask)"
+    stroke-width="14"
+    stroke-opacity="0.45"
+    stroke-linejoin="round"
+  />
+</svg>

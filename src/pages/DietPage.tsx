@@ -256,12 +256,19 @@ export function DietPage() {
     setEditMeals((prev) => {
       const target = prev[idx];
       if (!target) return prev;
+      const optionMatch = target.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
+      const baseName = optionMatch?.[1]?.trim() || target.name.trim();
+      const highestOption = prev.reduce((highest, meal) => {
+        const match = meal.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
+        return match?.[1]?.trim().toLowerCase() === baseName.toLowerCase()
+          ? Math.max(highest, Number(match[2]))
+          : highest;
+      }, 0);
+      const nextOptionName = `${baseName} - Opção ${highestOption + 1}`;
       const copy: EditableMeal = {
         ...target,
         localId: createId(),
-        name: target.name.includes('Opção')
-          ? target.name.replace(/Opção\s+\d+/i, `Opção ${idx + 2}`)
-          : `${target.name} - Opção 2`,
+        name: nextOptionName,
         ingredients: target.ingredients.map((ing) => ({
           ...ing,
           localId: createId(),
@@ -452,14 +459,37 @@ export function DietPage() {
     }
   }
 
-  function handleCopyShoppingList() {
+  async function handleCopyShoppingList() {
+    if (shoppingItems.length === 0) {
+      showToast({ type: 'info', title: 'A lista de compras está vazia.' });
+      return;
+    }
     const text = shoppingItems
       .map((item) => `- ${item.name}: ${item.quantity} ${item.unit} (${item.category})`)
       .join('\n');
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(text);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.setAttribute('readonly', '');
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand('copy');
+        field.remove();
+        if (!copied) throw new Error('A cópia não está disponível neste dispositivo.');
+      }
+      showToast({ type: 'success', title: 'Lista de compras copiada!' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Não foi possível copiar a lista',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+      });
     }
-    showToast({ type: 'success', title: 'Lista de compras copiada!' });
   }
 
   if (loading) return <LoadingState message="Carregando sua dieta..." />;
@@ -1057,7 +1087,7 @@ export function DietPage() {
 
             <button
               type="button"
-              onClick={handleCopyShoppingList}
+              onClick={() => void handleCopyShoppingList()}
               className="touch-target efit-gradient mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold text-zinc-950"
             >
               <Copy className="h-4 w-4" aria-hidden="true" />

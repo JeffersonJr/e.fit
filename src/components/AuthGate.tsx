@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { BrandLogo } from './BrandLogo';
@@ -8,6 +9,7 @@ import { ThemeToggle } from './ThemeToggle';
 export function AuthGate({ children }: { children: ReactNode }) {
   const { userId, loading, isLocalFallback, signInWithEmail, signUpWithEmail } = useAuth();
   const { showToast } = useToast();
+  const { pathname } = useLocation();
 
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
@@ -26,7 +28,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (isLocalFallback || userId) {
+  if (isLocalFallback || userId || pathname === '/about' || pathname === '/contact') {
     return <>{children}</>;
   }
 
@@ -175,6 +177,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
             )}
           </div>
         </div>
+        <p className="mt-4 text-center text-xs text-[var(--text-muted)]">
+          <Link to="/about" className="font-semibold text-emerald-500 hover:underline">Sobre</Link>
+          {' · '}
+          <Link to="/contact" className="font-semibold text-emerald-500 hover:underline">Contato</Link>
+        </p>
       </div>
     </div>
   );

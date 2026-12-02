@@ -1,20 +1,6 @@
-export interface EfitCapacitorConfig {
-  appId: string;
-  appName: string;
-  webDir: string;
-  server?: {
-    androidScheme?: 'http' | 'https';
-    cleartext?: boolean;
-  };
-  plugins?: {
-    StatusBar?: {
-      style?: 'DARK' | 'LIGHT' | 'DEFAULT';
-      backgroundColor?: string;
-    };
-  };
-}
+import type { CapacitorConfig } from '@capacitor/cli';
 
-const config: EfitCapacitorConfig = {
+const config: CapacitorConfig = {
   appId: 'com.evolves.efit',
   appName: 'e.fit',
   webDir: 'dist',

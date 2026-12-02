@@ -143,7 +143,8 @@ export interface InitialDietSeed {
 
 export const INITIAL_DIET_SEED: InitialDietSeed = {
   name: 'Dieta Exemplo',
-  description: 'Plano inicial de exemplo. Toque nas opções para visualizar variantes.',
+  description:
+    'Plano inicial de exemplo. Troque as pílulas de opção e as variantes sem salvar.',
   meals: [
     {
       name: 'Café da Manhã',
@@ -198,6 +199,115 @@ export const INITIAL_DIET_SEED: InitialDietSeed = {
               carbs_g: 3,
               fat_g: 1.5,
               is_default: false,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'Almoço - Opção 1',
+      time: '12:30',
+      icon: 'utensils',
+      notes: 'Prato principal com arroz e frango.',
+      ingredients: [
+        {
+          category: 'Carboidratos',
+          variants: [
+            {
+              name: 'Arroz Branco Cozido',
+              quantity: 150,
+              unit: 'g',
+              calories: 195,
+              protein_g: 4,
+              carbs_g: 42,
+              fat_g: 0.4,
+              is_default: true,
+            },
+          ],
+        },
+        {
+          category: 'Proteínas',
+          variants: [
+            {
+              name: 'Peito de Frango Grelhado',
+              quantity: 150,
+              unit: 'g',
+              calories: 240,
+              protein_g: 45,
+              carbs_g: 0,
+              fat_g: 5,
+              is_default: true,
+            },
+            {
+              name: 'Patinho Moído',
+              quantity: 140,
+              unit: 'g',
+              calories: 255,
+              protein_g: 37,
+              carbs_g: 0,
+              fat_g: 11,
+              is_default: false,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'Almoço - Opção 2',
+      time: '12:30',
+      icon: 'utensils',
+      notes: 'Versão com batata-doce e ovos.',
+      ingredients: [
+        {
+          category: 'Carboidratos',
+          variants: [
+            {
+              name: 'Batata-doce Cozida',
+              quantity: 200,
+              unit: 'g',
+              calories: 178,
+              protein_g: 2.8,
+              carbs_g: 40,
+              fat_g: 0.2,
+              is_default: true,
+            },
+          ],
+        },
+        {
+          category: 'Proteínas',
+          variants: [
+            {
+              name: 'Ovos',
+              quantity: 4,
+              unit: 'un',
+              calories: 286,
+              protein_g: 24,
+              carbs_g: 2,
+              fat_g: 20,
+              is_default: true,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'Ceia',
+      time: '21:30',
+      icon: 'moon',
+      notes: null,
+      ingredients: [
+        {
+          category: 'Proteínas',
+          variants: [
+            {
+              name: 'Iogurte Grego Zero',
+              quantity: 170,
+              unit: 'g',
+              calories: 95,
+              protein_g: 15,
+              carbs_g: 7,
+              fat_g: 0.5,
+              is_default: true,
             },
           ],
         },
