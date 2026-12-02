@@ -55,7 +55,6 @@ function RootEntry() {
     }
     return <Navigate to={userId || isLocalFallback ? '/app' : '/login'} replace />;
   }
-  if (!loading && userId && !isLocalFallback) return <Navigate to="/app" replace />;
   return <LandingPage />;
 }
 

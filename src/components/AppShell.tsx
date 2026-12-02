@@ -104,6 +104,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
+          <Link to="/" className="touch-target flex items-center gap-2 rounded-xl px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-emerald-600 dark:hover:text-emerald-400">
+            <Info className="h-4 w-4" aria-hidden="true" /> Site institucional
+          </Link>
           <div className="flex items-center justify-between gap-2">
             <ThemeToggle className="flex-1 justify-start" />
           </div>
@@ -167,6 +170,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
               <Link to="/profile" className="hover:text-[var(--text-primary)]">
                 Perfil
+              </Link>
+              <Link to="/" className="font-semibold hover:text-[var(--text-primary)]">
+                Site institucional
               </Link>
             </div>
           </div>

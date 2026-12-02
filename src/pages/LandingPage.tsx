@@ -12,6 +12,7 @@ import {
 import { Link } from 'react-router-dom';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { useAuth } from '@/hooks/useAuth';
 
 const productFeatures = [
   {
@@ -47,15 +48,18 @@ const productFeatures = [
 ];
 
 export function LandingPage() {
+  const { userId, loading: authLoading } = useAuth();
+  const isAuthenticated = Boolean(userId);
+  const canOpenApp = isAuthenticated || authLoading;
   return (
     <div className="pt-safe pb-safe min-h-dvh overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <header className="px-safe mx-auto flex w-full max-w-6xl items-center justify-between py-3">
         <Link to="/" aria-label="e.fit, página inicial"><BrandLogo size="md" /></Link>
         <nav aria-label="Navegação institucional" className="flex items-center gap-2 sm:gap-3">
-          <Link to="/login" className="touch-target hidden items-center rounded-xl px-3 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:inline-flex">Entrar</Link>
+          {!canOpenApp && <Link to="/login" className="touch-target hidden items-center rounded-xl px-3 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:inline-flex">Entrar</Link>}
           <ThemeToggle compact />
-          <Link to="/login" className="touch-target efit-gradient inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold text-zinc-950 sm:px-4 sm:text-sm">
-            Começar <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          <Link to={canOpenApp ? '/app' : '/login'} className="touch-target efit-gradient inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold text-zinc-950 sm:px-4 sm:text-sm">
+            {canOpenApp ? 'Abrir o app' : 'Começar'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </nav>
       </header>
@@ -75,15 +79,15 @@ export function LandingPage() {
               O e.fit ajuda você a planejar treinos e refeições, registrar cada etapa e acompanhar o que está construindo — powered by evolves.
             </p>
             <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-              <Link to="/login" className="touch-target efit-gradient inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold text-zinc-950 shadow-sm">
-                Criar minha conta <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <Link to={canOpenApp ? '/app' : '/login'} className="touch-target efit-gradient inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold text-zinc-950 shadow-sm">
+                {isAuthenticated ? 'Abrir o app' : authLoading ? 'Acessar o app' : 'Criar minha conta'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-              <Link to="/app" className="touch-target inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 text-sm font-bold text-[var(--text-primary)] hover:border-emerald-500/40">
-                Já tenho uma conta
-              </Link>
+              <a href="#recursos" className="touch-target inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 text-sm font-bold text-[var(--text-primary)] hover:border-emerald-500/40">
+                {isAuthenticated ? 'Continuar navegando no site' : 'Conhecer o site'}
+              </a>
             </div>
             <a href="#recursos" className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--text-secondary)] hover:text-emerald-600 dark:hover:text-emerald-400">
-              Conheça os recursos <ArrowRight className="h-4 w-4 rotate-90" aria-hidden="true" />
+              Continue pela apresentação <ArrowRight className="h-4 w-4 rotate-90" aria-hidden="true" />
             </a>
           </div>
 
