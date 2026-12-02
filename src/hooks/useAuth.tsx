@@ -11,6 +11,7 @@ import {
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { recordAppActivity } from '@/services/activityService';
+import { touchUserPresence } from '@/services/presenceService';
 import { getOrCreateLocalUserId } from '@/services/localStore';
 import {
   getProfile,
@@ -295,6 +296,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile?.onboarding_done ||
         profile?.level)
   );
+
+  useEffect(() => {
+    if (!userId || !supabase) return;
+    const touchIfActive = () => {
+      if (document.visibilityState !== 'visible') return;
+      void touchUserPresence(userId).catch(() => undefined);
+    };
+    touchIfActive();
+    const timer = window.setInterval(touchIfActive, 90_000);
+    const onVisibility = () => { if (document.visibilityState === 'visible') touchIfActive(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', touchIfActive);
+    window.addEventListener('pageshow', touchIfActive);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', touchIfActive);
+      window.removeEventListener('pageshow', touchIfActive);
+    };
+  }, [userId]);
 
   return (
     <AuthContext.Provider

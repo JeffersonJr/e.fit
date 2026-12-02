@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { updateProfileSex } from '@/services/profileService';
+import { isCurrentUserAdmin } from '@/services/adminService';
 import type { ProfileSex } from '@/types';
 
 export function ProfilePage() {
@@ -40,6 +42,7 @@ export function ProfilePage() {
   const [nameBusy, setNameBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameMessage, setNameMessage] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const nameSubmitLock = useRef(false);
 
   const currentEmail = supabaseUser?.email ?? profile?.email ?? null;
@@ -48,6 +51,16 @@ export function ProfilePage() {
   useEffect(() => {
     if (!nameDirty) setName(profile?.name ?? '');
   }, [nameDirty, profile?.name]);
+
+  useEffect(() => {
+    let active = true;
+    setIsAdmin(false);
+    if (isLocalFallback || !supabaseUser) return () => { active = false; };
+    void isCurrentUserAdmin(supabaseUser.id)
+      .then((authorized) => { if (active) setIsAdmin(authorized); })
+      .catch(() => { if (active) setIsAdmin(false); });
+    return () => { active = false; };
+  }, [isLocalFallback, supabaseUser]);
 
   async function handleNameSave(event: FormEvent) {
     event.preventDefault();
@@ -213,6 +226,16 @@ export function ProfilePage() {
           </button>
         </form>
       </section>
+
+      {isAdmin && (
+        <Link
+          to="/dashboardefit"
+          className="touch-target inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 text-sm font-bold text-emerald-700 transition-colors hover:bg-emerald-500/10 dark:text-emerald-300 sm:w-auto"
+        >
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          Abrir painel administrativo
+        </Link>
+      )}
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <div className="flex items-start gap-3">

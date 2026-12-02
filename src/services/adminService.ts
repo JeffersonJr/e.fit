@@ -1,5 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
+const adminChecks = new Map<string, Promise<boolean>>();
+
 export interface AdminUserRow {
   id: string;
   name: string | null;
@@ -48,6 +50,30 @@ export interface AdminDashboardFilters {
   action: string;
 }
 
+export interface AdminPresenceRow {
+  user_id: string;
+  last_seen_at: string | null;
+}
+
+export function isCurrentUserAdmin(userId: string): Promise<boolean> {
+  if (!supabase) return Promise.resolve(false);
+  const existing = adminChecks.get(userId);
+  if (existing) return existing;
+  const request = (async () => {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (sessionData.session?.user.id !== userId) return false;
+    const { data, error } = await supabase.rpc('is_current_user_admin');
+    if (error) throw error;
+    return data === true;
+  })();
+  adminChecks.set(userId, request);
+  void request.finally(() => {
+    if (adminChecks.get(userId) === request) adminChecks.delete(userId);
+  }).catch(() => undefined);
+  return request;
+}
+
 export async function loadAdminDashboard(filters: AdminDashboardFilters): Promise<AdminDashboardData> {
   if (!supabase) throw new Error('O painel exige uma sessão Supabase autenticada.');
   const { data, error } = await supabase.rpc('admin_dashboard_data', {
@@ -67,4 +93,11 @@ export async function updateAdminFeedbackStatus(feedbackId: string, status: Admi
     p_status: status,
   });
   if (error) throw error;
+}
+
+export async function loadAdminPresence(): Promise<AdminPresenceRow[]> {
+  if (!supabase) throw new Error('O painel exige uma sessão Supabase autenticada.');
+  const { data, error } = await supabase.rpc('admin_user_presence');
+  if (error) throw error;
+  return (data ?? []) as AdminPresenceRow[];
 }
