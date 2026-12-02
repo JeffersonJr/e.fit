@@ -3,12 +3,16 @@ import { ArrowUpRight, X } from 'lucide-react';
 import { APP_VERSION } from '@/lib/appVersion';
 import { getAppPlatform, getLatestRelease, isVersionNewer, type AppRelease } from '@/services/releaseService';
 
+// Reative este sinalizador para voltar a exibir e consultar atualizações na Home.
+const HOME_UPDATE_NOTICE_ENABLED = false;
+
 export function HomeUpdateNotice() {
   const [release, setRelease] = useState<AppRelease | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const platform = getAppPlatform();
 
   useEffect(() => {
+    if (!HOME_UPDATE_NOTICE_ENABLED) return;
     let active = true;
     void getLatestRelease(platform)
       .then((latest) => {
@@ -22,6 +26,7 @@ export function HomeUpdateNotice() {
     return () => { active = false; };
   }, [platform]);
 
+  if (!HOME_UPDATE_NOTICE_ENABLED) return null;
   if (!release || dismissed) return null;
   const dismiss = () => {
     try {
