@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { friendlyRequestError } from '@/lib/requestErrors';
+import { APP_VERSION } from '@/lib/appVersion';
 import { updateProfileSex } from '@/services/profileService';
 import { isCurrentUserAdmin } from '@/services/adminService';
 import type { ProfileSex } from '@/types';
@@ -361,6 +362,8 @@ export function ProfilePage() {
         )}
         {isLocalFallback && <p className="mt-4 text-xs text-[var(--text-muted)]">Nenhuma sessão Supabase está ativa no modo local.</p>}
       </section>
+
+      <p className="px-1 text-center text-[11px] font-medium tracking-wide text-[var(--text-muted)]">e.fit v{APP_VERSION}</p>
 
       <ConfirmDialog
         open={confirmSignOut}

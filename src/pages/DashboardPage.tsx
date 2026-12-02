@@ -18,6 +18,7 @@ import { BarChart, type ChartPoint } from '@/components/MiniCharts';
 import { ProgressStat } from '@/components/StatCards';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkoutCard } from '@/components/WorkoutCard';
+import { HomeUpdateNotice } from '@/components/HomeUpdateNotice';
 import { useAuth } from '@/hooks/useAuth';
 import {
   getTodayWeekdayIndex,
@@ -229,6 +230,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      <HomeUpdateNotice />
       {/* Saudação e status do dia */}
       <section className="efit-surface relative overflow-hidden rounded-3xl border p-5 sm:p-6">
         <div
