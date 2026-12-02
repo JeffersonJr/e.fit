@@ -20,7 +20,26 @@ Publique a pasta `dist` na Vercel. Configure as variáveis do Supabase no ambien
 
 ## Android e iOS
 
-Requisitos: Node.js compatível com Capacitor 9, Android Studio e Android SDK para Android; macOS e Xcode para iOS.
+Requisitos: Node.js compatível com Capacitor 9, Android Studio e Android SDK para Android; macOS e Xcode para iOS. Para compilar Android, use JDK 21: os plugins Capacitor 9 usados pelo app configuram toolchain Java 21, e o Gradle atual também precisa executar com um JDK compatível.
+
+### Configurar Java 21 no Android Studio
+
+Se o Gradle informar `Cannot find a Java installation ... languageVersion=21` ou `Undefined Toolchain Download Repositories`, o projeto não encontrou o JDK 21. No macOS:
+
+1. Abra **Android Studio → Settings/Preferences → Build, Execution, Deployment → Build Tools → Gradle**.
+2. Em **Gradle JDK**, selecione o JDK 21 incluído no Android Studio (**Embedded JDK / jbr-21**) ou outra instalação JDK 21.
+3. Reabra/sincronize o projeto e rode `:app:assembleDebug` novamente.
+
+Para builds pelo Terminal, configure o ambiente do shell para apontar ao JDK 21 antes de chamar Gradle. Se o Android Studio estiver no local padrão, seu JBR pode ser usado assim:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+cd android && ./gradlew -version && ./gradlew :app:assembleDebug
+```
+
+Confirme que `java -version` e `./gradlew -version` mostram Java 21. O caminho muda se o Android Studio estiver instalado em outro local; nesse caso, escolha o JDK 21 pelo seletor **Gradle JDK** ou ajuste `JAVA_HOME` para a instalação correta. Não fixe o caminho local de uma máquina em `android/gradle.properties` compartilhado pelo projeto.
 
 Gere os projetos nativos uma vez:
 
