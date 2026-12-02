@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Copy,
   Edit3,
   Plus,
@@ -26,7 +27,11 @@ import {
   saveDiet,
   type SaveDietMealInput,
 } from '@/services/dietService';
-import { createId } from '@/services/localStore';
+import {
+  createId,
+  readShoppingInventory,
+  saveShoppingInventoryAmount,
+} from '@/services/localStore';
 import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
 import type { Diet, IngredientUnit } from '@/types';
 
@@ -60,6 +65,65 @@ interface EditableMeal {
 }
 
 const UNITS: IngredientUnit[] = ['g', 'ml', 'un', 'col'];
+type ShoppingPeriod = 7 | 30;
+
+function shoppingItemKey(name: string, unit: IngredientUnit): string {
+  const normalized = name
+    .trim()
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return `${normalized}__${unit}`;
+}
+
+function getPackageReference(name: string, unit: IngredientUnit) {
+  if (unit === 'g' && /requeij[aã]o/i.test(name)) {
+    return { size: 200, label: 'pote' };
+  }
+  if (unit === 'ml' && /leite|bebida vegetal/i.test(name)) {
+    return { size: 1000, label: 'caixa' };
+  }
+  if (unit === 'ml' && /azeite/i.test(name)) {
+    return { size: 500, label: 'garrafa' };
+  }
+  if (unit === 'g' && /aveia/i.test(name)) {
+    return { size: 500, label: 'pacote' };
+  }
+  if (unit === 'g' && /arroz|feij[aã]o/i.test(name)) {
+    return { size: 1000, label: 'pacote' };
+  }
+  if (unit === 'g' && /peito de frango|frango/i.test(name)) {
+    return { size: 1000, label: 'pacote' };
+  }
+  if (unit === 'un' && /ovos?/i.test(name)) {
+    return { size: 12, label: 'dúzia' };
+  }
+  return null;
+}
+
+function summarizeMealMacros(meal: EditableMeal) {
+  const totals = meal.ingredients.reduce(
+    (sum, ingredient) => {
+      const variant =
+        ingredient.variants.find((item) => item.is_default) ??
+        ingredient.variants[0];
+      if (!variant) return sum;
+      return {
+        calories: sum.calories + variant.calories,
+        protein: sum.protein + variant.protein_g,
+        carbs: sum.carbs + variant.carbs_g,
+        fat: sum.fat + variant.fat_g,
+      };
+    },
+    { calories: 0, protein: 0, carbs: 0, fat: 0 }
+  );
+  return {
+    calories: Math.round(totals.calories),
+    protein: Math.round(totals.protein * 10) / 10,
+    carbs: Math.round(totals.carbs * 10) / 10,
+    fat: Math.round(totals.fat * 10) / 10,
+  };
+}
 
 function createDefaultVariant(isDefault = true): EditableVariant {
   return {
@@ -108,19 +172,46 @@ export function DietPage() {
 
   // Lista de compras
   const [shoppingOpen, setShoppingOpen] = useState(false);
-  const [checkedShopping, setCheckedShopping] = useState<Record<string, boolean>>({});
+  const [shoppingPeriod, setShoppingPeriod] = useState<ShoppingPeriod>(7);
+  const [shoppingInventory, setShoppingInventory] = useState<
+    Record<string, number>
+  >({});
+  const [inventoryInputMode, setInventoryInputMode] = useState<
+    Record<string, 'quantity' | 'package'>
+  >({});
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
 
   // Editor de dieta
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editMeals, setEditMeals] = useState<EditableMeal[]>([]);
+  const [expandedMeals, setExpandedMeals] = useState<Record<string, boolean>>({});
   const [editorError, setEditorError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingRemoveMeal, setPendingRemoveMeal] =
     useState<EditableMeal | null>(null);
   const [separateCarbohydrates, setSeparateCarbohydrates] = useState(false);
   const [foodSearch, setFoodSearch] = useState<Record<string, string>>({});
+
+  function updateInventory(itemKey: string, rawValue: string, multiplier = 1) {
+    const parsed = rawValue === '' ? 0 : Number(rawValue);
+    const quantity = Number.isFinite(parsed)
+      ? Math.max(0, parsed * multiplier)
+      : 0;
+    const next = { ...shoppingInventory, [itemKey]: quantity };
+    setShoppingInventory(next);
+    setInventoryError(null);
+    if (!userId) return;
+    try {
+      saveShoppingInventoryAmount(userId, itemKey, quantity);
+    } catch (err) {
+      setInventoryError(
+        err instanceof Error ? err.message : 'Não foi possível salvar o estoque.'
+      );
+    }
+  }
 
   const loadDiet = useCallback(async () => {
     if (!userId) return;
@@ -139,6 +230,26 @@ export function DietPage() {
   useEffect(() => {
     void loadDiet();
   }, [loadDiet]);
+
+  useEffect(() => {
+    if (!userId) {
+      setShoppingInventory({});
+      return;
+    }
+    setInventoryLoading(true);
+    setInventoryError(null);
+    try {
+      setShoppingInventory(readShoppingInventory(userId));
+    } catch (err) {
+      setInventoryError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar o estoque salvo.'
+      );
+    } finally {
+      setInventoryLoading(false);
+    }
+  }, [userId]);
 
   const mealGroups = useMemo(
     () => (diet ? groupDietMeals(diet.meals) : []),
@@ -216,6 +327,31 @@ export function DietPage() {
     return Array.from(map.values());
   }, [mealGroups, selectedOptions, selectedVariants]);
 
+  const shoppingPlan = useMemo(
+    () =>
+      shoppingItems.map((item) => {
+        const key = shoppingItemKey(item.name, item.unit);
+        const required = item.quantity * shoppingPeriod;
+        const owned = Math.max(0, Number(shoppingInventory[key]) || 0);
+        const remaining = Math.max(0, required - owned);
+        const packageReference = getPackageReference(item.name, item.unit);
+        const packageCount =
+          remaining > 0 && packageReference
+            ? Math.ceil(remaining / packageReference.size)
+            : 0;
+        return {
+          ...item,
+          key,
+          required,
+          owned,
+          remaining,
+          packageReference,
+          packageCount,
+        };
+      }),
+    [shoppingItems, shoppingPeriod, shoppingInventory]
+  );
+
   function openEditor(sourceDiet: Diet | null) {
     setEditorError(null);
     setSeparateCarbohydrates(false);
@@ -223,8 +359,7 @@ export function DietPage() {
     if (sourceDiet) {
       setEditName(sourceDiet.name);
       setEditDescription(sourceDiet.description ?? '');
-      setEditMeals(
-        sourceDiet.meals.map((m) => ({
+      const editableMeals = sourceDiet.meals.map((m) => ({
           localId: m.id || createId(),
           name: m.name,
           time: m.time,
@@ -247,47 +382,55 @@ export function DietPage() {
               autoNutrition: false,
             })),
           })),
-        }))
-      );
+        }));
+      setEditMeals(editableMeals);
+      setExpandedMeals(Object.fromEntries(editableMeals.map((meal) => [meal.localId, true])));
     } else {
       setEditName('Minha Dieta');
       setEditDescription('');
-      setEditMeals([createDefaultMeal()]);
+      const firstMeal = createDefaultMeal();
+      setEditMeals([firstMeal]);
+      setExpandedMeals({ [firstMeal.localId]: true });
     }
     setEditing(true);
   }
 
   function addMeal() {
-    setEditMeals((prev) => [...prev, createDefaultMeal()]);
+    const meal = createDefaultMeal();
+    setEditMeals((prev) => [...prev, meal]);
+    setExpandedMeals((prev) => ({ ...prev, [meal.localId]: true }));
   }
 
   function duplicateMeal(idx: number) {
-    setEditMeals((prev) => {
-      const target = prev[idx];
-      if (!target) return prev;
-      const optionMatch = target.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
-      const baseName = optionMatch?.[1]?.trim() || target.name.trim();
-      const highestOption = prev.reduce((highest, meal) => {
-        const match = meal.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
-        return match?.[1]?.trim().toLowerCase() === baseName.toLowerCase()
-          ? Math.max(highest, Number(match[2]))
-          : highest;
-      }, 0);
-      const nextOptionName = `${baseName} - Opção ${highestOption + 1}`;
-      const copy: EditableMeal = {
-        ...target,
+    const target = editMeals[idx];
+    if (!target) return;
+    const optionMatch = target.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
+    const baseName = optionMatch?.[1]?.trim() || target.name.trim();
+    const highestOption = editMeals.reduce((highest, meal) => {
+      const match = meal.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
+      return match?.[1]?.trim().toLowerCase() === baseName.toLowerCase()
+        ? Math.max(highest, Number(match[2]))
+        : highest;
+    }, 0);
+    const copy: EditableMeal = {
+      ...target,
+      localId: createId(),
+      name: `${baseName} - Opção ${highestOption + 1}`,
+      ingredients: target.ingredients.map((ingredient) => ({
+        ...ingredient,
         localId: createId(),
-        name: nextOptionName,
-        ingredients: target.ingredients.map((ing) => ({
-          ...ing,
+        variants: ingredient.variants.map((variant) => ({
+          ...variant,
           localId: createId(),
-          variants: ing.variants.map((v) => ({ ...v, localId: createId() })),
         })),
-      };
+      })),
+    };
+    setEditMeals((prev) => {
       const next = [...prev];
       next.splice(idx + 1, 0, copy);
       return next;
     });
+    setExpandedMeals((prev) => ({ ...prev, [copy.localId]: true }));
   }
 
   function updateMeal(mealLocalId: string, patch: Partial<EditableMeal>) {
@@ -469,12 +612,20 @@ export function DietPage() {
   }
 
   async function handleCopyShoppingList() {
-    if (shoppingItems.length === 0) {
+    if (shoppingPlan.length === 0) {
       showToast({ type: 'info', title: 'A lista de compras está vazia.' });
       return;
     }
-    const text = shoppingItems
-      .map((item) => `- ${item.name}: ${item.quantity} ${item.unit} (${item.category})`)
+    const text = shoppingPlan
+      .map((item) => {
+        const packageText = item.packageCount
+          ? ` (${item.packageCount} ${item.packageReference?.label}${
+              item.packageCount > 1 ? 's' : ''
+            } de ${item.packageReference?.size} ${item.unit})`
+          : '';
+        const enoughStock = item.remaining === 0 ? ' (estoque suficiente)' : '';
+        return `- ${item.name}: ${item.remaining} ${item.unit} a comprar${packageText}${enoughStock}`;
+      })
       .join('\n');
     try {
       if (navigator.clipboard?.writeText) {
@@ -591,27 +742,67 @@ export function DietPage() {
               para agrupar opções no mesmo card.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={addMeal}
-            className="touch-target efit-gradient inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-zinc-950"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nova Refeição
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const shouldExpand = !editMeals.every((meal) => expandedMeals[meal.localId]);
+                setExpandedMeals(Object.fromEntries(editMeals.map((meal) => [meal.localId, shouldExpand])));
+              }}
+              className="touch-target rounded-xl border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              {editMeals.length > 0 && editMeals.every((meal) => expandedMeals[meal.localId]) ? 'Recolher todas' : 'Expandir todas'}
+            </button>
+            <button
+              type="button"
+              onClick={addMeal}
+              className="touch-target efit-gradient inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-zinc-950"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nova Refeição
+            </button>
+          </div>
         </div>
 
         <div className="space-y-4">
-          {editMeals.map((meal, mIdx) => (
+          {editMeals.map((meal, mIdx) => {
+            const macros = summarizeMealMacros(meal);
+            const MealIcon =
+              MEAL_ICONS.find((item) => item.id === meal.icon)?.Icon ?? Utensils;
+            return (
             <article
               key={meal.localId}
               className="efit-surface space-y-4 rounded-2xl border p-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-                <span className="text-xs font-extrabold text-emerald-500 uppercase">
-                  Refeição {mIdx + 1}
-                </span>
-                <div className="flex items-center gap-1">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+                <button
+                  type="button"
+                  aria-expanded={Boolean(expandedMeals[meal.localId])}
+                  aria-controls={`meal-editor-${meal.localId}`}
+                  onClick={() => setExpandedMeals((prev) => ({
+                    ...prev,
+                    [meal.localId]: !prev[meal.localId],
+                  }))}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left"
+                >
+                  <span className="efit-gradient grid h-10 w-10 shrink-0 place-items-center rounded-xl text-zinc-950">
+                    <MealIcon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-extrabold text-[var(--text-primary)]">
+                      {meal.name.trim() || `Refeição ${mIdx + 1}`}
+                      <span className="ml-2 text-[10px] font-semibold uppercase text-emerald-500">Refeição {mIdx + 1}</span>
+                    </span>
+                    <span className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] font-semibold text-[var(--text-secondary)]">
+                      <span>{macros.calories} kcal</span>
+                      <span>Prot {macros.protein}g</span>
+                      <span>Carb {macros.carbs}g</span>
+                      <span>Gord {macros.fat}g</span>
+                    </span>
+                  </span>
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${expandedMeals[meal.localId] ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
                     onClick={() => duplicateMeal(mIdx)}
@@ -619,7 +810,7 @@ export function DietPage() {
                     className="touch-target inline-flex items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    Duplicar
+                    <span className="hidden sm:inline">Duplicar</span>
                   </button>
                   <button
                     type="button"
@@ -631,6 +822,8 @@ export function DietPage() {
                   </button>
                 </div>
               </div>
+              {expandedMeals[meal.localId] && (
+                <div id={`meal-editor-${meal.localId}`} className="space-y-4 pt-1">
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
@@ -889,8 +1082,11 @@ export function DietPage() {
                   + Adicionar categoria/ingrediente
                 </button>
               </div>
+                </div>
+              )}
             </article>
-          ))}
+            );
+          })}
         </div>
 
         <ConfirmDialog
@@ -1054,50 +1250,142 @@ export function DietPage() {
             </div>
 
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Consolidado com base nas opções e variantes selecionadas.
+              Quantidades calculadas a partir das refeições e opções selecionadas.
             </p>
 
-            <div className="mt-4 flex-1 space-y-2 overflow-y-auto pr-1">
-              {shoppingItems.length === 0 ? (
+            <div
+              className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[var(--bg-elevated)] p-1"
+              aria-label="Período da lista"
+            >
+              {[
+                { days: 7 as const, label: 'Semana · 7 dias' },
+                { days: 30 as const, label: 'Mês · 30 dias' },
+              ].map(({ days, label }) => (
+                <button
+                  key={days}
+                  type="button"
+                  aria-pressed={shoppingPeriod === days}
+                  onClick={() => setShoppingPeriod(days)}
+                  className={`touch-target rounded-lg px-2 text-xs font-bold ${
+                    shoppingPeriod === days
+                      ? 'efit-gradient text-zinc-950'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {inventoryError && (
+              <p
+                role="alert"
+                className="mt-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-600"
+              >
+                {inventoryError}
+              </p>
+            )}
+
+            <div className="mt-3 flex-1 space-y-2 overflow-y-auto pr-1">
+              {inventoryLoading ? (
+                <p className="py-6 text-center text-xs text-[var(--text-muted)]">
+                  Carregando estoque salvo...
+                </p>
+              ) : shoppingPlan.length === 0 ? (
                 <p className="py-6 text-center text-xs text-[var(--text-muted)]">
                   Nenhum ingrediente na dieta atual.
                 </p>
               ) : (
-                shoppingItems.map((item) => {
-                  const key = `${item.name}-${item.unit}`;
-                  const checked = Boolean(checkedShopping[key]);
+                shoppingPlan.map((item) => {
+                  const inputMode = inventoryInputMode[item.key] ?? 'quantity';
+                  const packageReference = item.packageReference;
+                  const isPackageMode = inputMode === 'package' && packageReference;
+                  const inventoryInput = isPackageMode
+                    ? item.owned / packageReference.size
+                    : item.owned;
+
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() =>
-                        setCheckedShopping((prev) => ({
-                          ...prev,
-                          [key]: !checked,
-                        }))
-                      }
-                      className={`touch-target flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs ${
-                        checked
-                          ? 'border-emerald-500/30 bg-emerald-500/10 opacity-65 line-through'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-                      }`}
+                    <article
+                      key={item.key}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
                     >
-                      <span className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
-                        <span
-                          className={`flex h-5 w-5 items-center justify-center rounded border ${
-                            checked
-                              ? 'efit-gradient border-transparent text-zinc-950'
-                              : 'border-[var(--border-strong)]'
-                          }`}
-                        >
-                          {checked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
-                        </span>
-                        {item.name}
-                      </span>
-                      <span className="tabular-nums font-semibold text-[var(--text-secondary)]">
-                        {item.quantity} {item.unit}
-                      </span>
-                    </button>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                            {item.name}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                            Necessário: {item.required.toLocaleString('pt-BR')} {item.unit}
+                            {item.category ? ` · ${item.category}` : ''}
+                          </p>
+                        </div>
+                        <label className="shrink-0 text-[10px] font-semibold text-[var(--text-secondary)]">
+                          Já tenho
+                          {packageReference && (
+                            <select
+                              aria-label={`Unidade do estoque de ${item.name}`}
+                              value={inputMode}
+                              onChange={(e) =>
+                                setInventoryInputMode((prev) => ({
+                                  ...prev,
+                                  [item.key]: e.target.value as 'quantity' | 'package',
+                                }))
+                              }
+                              className="mt-1 h-7 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 text-[10px] text-[var(--text-primary)]"
+                            >
+                              <option value="quantity">Em {item.unit}</option>
+                              <option value="package">
+                                Em {packageReference.label}s ({packageReference.size} {item.unit})
+                              </option>
+                            </select>
+                          )}
+                          <span className="mt-1 flex items-center gap-1">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              inputMode="decimal"
+                              value={inventoryInput || ''}
+                              onChange={(e) =>
+                                updateInventory(
+                                  item.key,
+                                  e.target.value,
+                                  isPackageMode ? packageReference.size : 1
+                                )
+                              }
+                              placeholder="0"
+                              aria-label={`Quanto de ${item.name} já tenho em casa?`}
+                              className="h-9 w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
+                            />
+                            <span>
+                              {isPackageMode ? packageReference.label : item.unit}
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+                      {item.remaining > 0 ? (
+                        <div className="mt-2 rounded-lg bg-sky-500/10 px-2.5 py-2 text-[11px] text-sky-700 dark:text-sky-300">
+                          Faltam{' '}
+                          <strong>
+                            {item.remaining.toLocaleString('pt-BR')} {item.unit}
+                          </strong>{' '}
+                          para o período.
+                          {packageReference && (
+                            <span className="mt-0.5 block">
+                              Sugestão: comprar {item.packageCount}{' '}
+                              {packageReference.label}
+                              {item.packageCount > 1 ? 's' : ''} de{' '}
+                              {packageReference.size} {item.unit}.
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="mt-2 flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          Estoque suficiente · 0 {item.unit} a comprar
+                        </p>
+                      )}
+                    </article>
                   );
                 })
               )}

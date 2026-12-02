@@ -14,6 +14,7 @@ export interface LocalUserData {
   weeklyRoutines: WeeklyRoutine[];
   diets: Diet[];
   bodyMetrics: BodyMetric[];
+  shoppingInventory?: Record<string, number>;
 }
 
 const STORAGE_PREFIX = 'efit_data_v1_';
@@ -82,4 +83,23 @@ export function readLocalUserData(userId: string): LocalUserData {
 
 export function writeLocalUserData(userId: string, data: LocalUserData): void {
   localStorage.setItem(getStorageKey(userId), JSON.stringify(data));
+}
+
+export function readShoppingInventory(userId: string): Record<string, number> {
+  return readLocalUserData(userId).shoppingInventory ?? {};
+}
+
+export function saveShoppingInventoryAmount(
+  userId: string,
+  itemKey: string,
+  quantity: number
+): void {
+  const store = readLocalUserData(userId);
+  writeLocalUserData(userId, {
+    ...store,
+    shoppingInventory: {
+      ...(store.shoppingInventory ?? {}),
+      [itemKey]: Math.max(0, Number.isFinite(quantity) ? quantity : 0),
+    },
+  });
 }

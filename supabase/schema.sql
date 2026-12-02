@@ -288,6 +288,7 @@ create table if not exists public.body_metrics (
   weight_kg numeric(5, 2) check (weight_kg >= 0),
   body_fat_pct numeric(4, 1) check (body_fat_pct >= 0 and body_fat_pct <= 100),
   abdomen_cm numeric(5, 1) check (abdomen_cm >= 0),
+  waist_cm numeric(5, 1) check (waist_cm >= 0),
   chest_cm numeric(5, 1) check (chest_cm >= 0),
   shoulders_cm numeric(5, 1) check (shoulders_cm >= 0),
   hip_cm numeric(5, 1) check (hip_cm >= 0),
@@ -304,6 +305,9 @@ create table if not exists public.body_metrics (
   photo_url text,
   created_at timestamptz not null default timezone('utc', now())
 );
+
+alter table public.body_metrics
+  add column if not exists waist_cm numeric(5, 1) check (waist_cm >= 0);
 
 create index if not exists idx_body_metrics_user_id_date on public.body_metrics(user_id, date desc);
 

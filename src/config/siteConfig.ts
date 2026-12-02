@@ -34,10 +34,10 @@ export const SITE_CONFIG = {
     },
   ] as InstitutionalBenefit[],
   contact: {
-    email: 'contato@evolves.site',
-    instagramHandle: '@efit.evolves',
-    instagramUrl: 'https://instagram.com/efit.evolves',
-    whatsappDisplay: '+55 (13) 98132-6869',
+    email: 'e.fit@evolves.site',
+    instagramHandle: '@e.fit.evolves',
+    instagramUrl: 'https://instagram.com/e.fit.evolves',
+    whatsappDisplay: '+55 13 98132-6869',
     whatsappUrl: 'https://wa.me/5513981326869',
   },
 } as const;

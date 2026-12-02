@@ -15,11 +15,41 @@ import {
 import type { BodyMetric } from '@/types';
 
 type FormTab = 'body' | 'trunk' | 'arms' | 'legs';
+type MeasurementField =
+  | 'neck_cm'
+  | 'chest_cm'
+  | 'waist_cm'
+  | 'abdomen_cm'
+  | 'hip_cm'
+  | 'biceps_right_cm'
+  | 'thigh_right_cm'
+  | 'calf_right_cm';
+
+interface MeasurementRegion {
+  id: MeasurementField;
+  label: string;
+  field: MeasurementField;
+  tab: FormTab;
+  point: [number, number];
+  hint: string;
+}
+
+const MEASUREMENT_REGIONS: MeasurementRegion[] = [
+  { id: 'neck_cm', label: 'Pescoço', field: 'neck_cm', tab: 'trunk', point: [100, 82], hint: 'Passe a fita ao redor da base do pescoço, sem apertar.' },
+  { id: 'chest_cm', label: 'Peitoral / tórax', field: 'chest_cm', tab: 'trunk', point: [100, 133], hint: 'Meça ao redor do tórax na altura mais ampla, mantendo a fita nivelada.' },
+  { id: 'waist_cm', label: 'Cintura', field: 'waist_cm', tab: 'trunk', point: [100, 185], hint: 'Meça a circunferência da cintura no ponto mais estreito do tronco.' },
+  { id: 'abdomen_cm', label: 'Abdômen', field: 'abdomen_cm', tab: 'trunk', point: [100, 216], hint: 'Passe a fita na altura do umbigo, sem comprimir a pele.' },
+  { id: 'hip_cm', label: 'Quadril', field: 'hip_cm', tab: 'trunk', point: [100, 249], hint: 'Meça a parte mais larga do quadril e dos glúteos.' },
+  { id: 'biceps_right_cm', label: 'Braço / bíceps', field: 'biceps_right_cm', tab: 'arms', point: [47, 157], hint: 'Com o braço relaxado, meça a parte mais larga do bíceps. As medidas dos dois lados ficam nas abas de braços.' },
+  { id: 'thigh_right_cm', label: 'Coxa', field: 'thigh_right_cm', tab: 'legs', point: [83, 326], hint: 'Meça a parte mais larga da coxa. As medidas de ambos os lados ficam na aba de pernas.' },
+  { id: 'calf_right_cm', label: 'Panturrilha', field: 'calf_right_cm', tab: 'legs', point: [84, 404], hint: 'Meça a parte mais larga da panturrilha. As medidas de ambos os lados ficam na aba de pernas.' },
+];
 
 type ChartMetricKey =
   | 'weight_kg'
   | 'body_fat_pct'
   | 'abdomen_cm'
+  | 'waist_cm'
   | 'chest_cm'
   | 'biceps_right_cm'
   | 'thigh_right_cm';
@@ -32,6 +62,7 @@ const CHART_METRIC_OPTIONS: Array<{
   { key: 'weight_kg', label: 'Peso', unit: 'kg' },
   { key: 'body_fat_pct', label: 'Gordura corporal', unit: '%' },
   { key: 'abdomen_cm', label: 'Abdômen', unit: 'cm' },
+  { key: 'waist_cm', label: 'Cintura', unit: 'cm' },
   { key: 'chest_cm', label: 'Peito', unit: 'cm' },
   { key: 'biceps_right_cm', label: 'Bíceps Dir.', unit: 'cm' },
   { key: 'thigh_right_cm', label: 'Coxa Dir.', unit: 'cm' },
@@ -43,6 +74,7 @@ function createEmptyForm(): CreateBodyMetricInput {
     weight_kg: null,
     body_fat_pct: null,
     abdomen_cm: null,
+    waist_cm: null,
     chest_cm: null,
     shoulders_cm: null,
     hip_cm: null,
@@ -76,6 +108,7 @@ export function BodyMetricsPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<FormTab>('body');
+  const [activeRegion, setActiveRegion] = useState<MeasurementField | null>(null);
   const [form, setForm] = useState<CreateBodyMetricInput>(createEmptyForm);
   const [saving, setSaving] = useState(false);
 
@@ -155,13 +188,24 @@ export function BodyMetricsPage() {
     e.preventDefault();
     if (!userId || saving) return;
 
-    const hasAnyMeasure =
-      form.weight_kg !== null ||
-      form.body_fat_pct !== null ||
-      form.abdomen_cm !== null ||
-      form.chest_cm !== null ||
-      form.biceps_right_cm !== null ||
-      form.thigh_right_cm !== null;
+    const hasAnyMeasure = [
+      form.weight_kg,
+      form.body_fat_pct,
+      form.abdomen_cm,
+      form.waist_cm,
+      form.chest_cm,
+      form.shoulders_cm,
+      form.hip_cm,
+      form.neck_cm,
+      form.biceps_right_cm,
+      form.biceps_left_cm,
+      form.forearm_right_cm,
+      form.forearm_left_cm,
+      form.thigh_right_cm,
+      form.thigh_left_cm,
+      form.calf_right_cm,
+      form.calf_left_cm,
+    ].some((value) => typeof value === 'number');
 
     if (!hasAnyMeasure) {
       showToast({
@@ -179,6 +223,7 @@ export function BodyMetricsPage() {
         [created, ...prev].sort((a, b) => b.date.localeCompare(a.date))
       );
       setForm(createEmptyForm());
+      setActiveRegion(null);
       setFormOpen(false);
       showToast({ type: 'success', title: 'Medição registrada!' });
     } catch (err) {
@@ -209,6 +254,12 @@ export function BodyMetricsPage() {
     } finally {
       setDeleting(false);
     }
+  }
+
+  function selectMeasurementRegion(region: MeasurementRegion) {
+    setActiveRegion(region.id);
+    setActiveTab(region.tab);
+    setFormOpen(true);
   }
 
   function renderNumberField(
@@ -255,6 +306,7 @@ export function BodyMetricsPage() {
           type="button"
           onClick={() => {
             setActiveTab('body');
+            setActiveRegion(null);
             setFormOpen(true);
           }}
           className="touch-target efit-gradient inline-flex items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-zinc-950 shadow-sm"
@@ -263,6 +315,58 @@ export function BodyMetricsPage() {
           Nova
         </button>
       </div>
+
+      <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+        <div className="mb-4">
+          <h2 className="text-base font-extrabold text-[var(--text-primary)]">Mapa de medidas</h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">Toque em um ponto ou região para ver a referência e registrar a medida.</p>
+        </div>
+        <div className="grid items-center gap-4 sm:grid-cols-[minmax(150px,0.75fr)_1.25fr]">
+          <div className="mx-auto w-full max-w-[220px]">
+            <svg viewBox="0 0 200 460" role="img" aria-label="Silhueta frontal com pontos interativos para medidas corporais" className="mx-auto h-[300px] w-full sm:h-[360px]">
+              <g fill="var(--text-muted)" opacity="0.24" stroke="var(--text-secondary)" strokeWidth="2">
+                <circle cx="100" cy="48" r="25" />
+                <path d="M88 74 L112 74 L116 100 Q142 105 150 124 L138 228 Q135 248 122 260 L126 302 L142 438 Q144 449 132 451 L114 451 L98 323 L84 451 L65 451 Q54 449 58 438 L75 302 L78 260 Q65 248 62 228 L50 124 Q58 105 84 100 Z" />
+                <path d="M53 120 Q39 125 35 149 L20 229 Q18 240 27 242 Q36 244 40 233 L59 164 M147 120 Q161 125 165 149 L180 229 Q182 240 173 242 Q164 244 160 233 L141 164" />
+              </g>
+              {[133, 185, 216, 249].map((y) => <line key={y} x1="67" x2="133" y1={y} y2={y} stroke="var(--border-strong)" strokeDasharray="3 4" opacity="0.85" />)}
+              {MEASUREMENT_REGIONS.map((region) => {
+                const active = activeRegion === region.id;
+                return (
+                  <g key={region.id} role="button" tabIndex={0} aria-label={`Selecionar medida: ${region.label}`} aria-pressed={active} onClick={() => selectMeasurementRegion(region)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMeasurementRegion(region); } }} className="cursor-pointer outline-none">
+                    {active && <circle cx={region.point[0]} cy={region.point[1]} r="13" fill="#10B981" opacity="0.22" />}
+                    <circle cx={region.point[0]} cy={region.point[1]} r={active ? 7 : 5.5} fill={active ? '#10B981' : 'var(--bg-surface)'} stroke={active ? '#059669' : '#64748B'} strokeWidth="3" />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {MEASUREMENT_REGIONS.map((region) => (
+                <button key={region.id} type="button" aria-pressed={activeRegion === region.id} onClick={() => selectMeasurementRegion(region)} className={`touch-target rounded-xl border px-3 text-left text-xs font-semibold transition-colors ${activeRegion === region.id ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'}`}>
+                  {region.label}
+                </button>
+              ))}
+            </div>
+            {activeRegion ? (() => {
+              const region = MEASUREMENT_REGIONS.find((item) => item.id === activeRegion)!;
+              const value = form[region.field];
+              return (
+                <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">Como medir {region.label.toLowerCase()}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{region.hint}</p>
+                  <label className="mt-3 block text-[11px] font-semibold text-[var(--text-secondary)]" htmlFor={`quick-measure-${region.id}`}>Sua medida (cm)</label>
+                  <input id={`quick-measure-${region.id}`} type="number" min="0" step="0.1" inputMode="decimal" value={typeof value === 'number' ? value : ''} onChange={(event) => setForm((prev) => ({ ...prev, [region.field]: parseOptionalNum(event.target.value) }))} className="tabular-nums touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm font-semibold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none" />
+                  <p className="mt-2 text-[10px] text-[var(--text-muted)]">A medida será registrada no histórico ao salvar o formulário abaixo.</p>
+                </div>
+              );
+            })() : (
+              <p className="rounded-2xl bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-secondary)]">Selecione uma região para destacar o ponto, ver como medir e preencher o valor em centímetros.</p>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Formulário de medição */}
       {formOpen && (
@@ -387,6 +491,7 @@ export function BodyMetricsPage() {
 
           {activeTab === 'trunk' && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {renderNumberField('Cintura (cm)', 'waist_cm')}
               {renderNumberField('Abdômen (cm)', 'abdomen_cm')}
               {renderNumberField('Peito (cm)', 'chest_cm')}
               {renderNumberField('Ombros (cm)', 'shoulders_cm')}
@@ -538,6 +643,7 @@ export function BodyMetricsPage() {
                     <p className="tabular-nums mt-0.5 text-xs text-[var(--text-secondary)]">
                       {m.weight_kg != null ? `${m.weight_kg} kg` : '—'}
                       {m.body_fat_pct != null ? ` · ${m.body_fat_pct}% BF` : ''}
+                      {m.waist_cm != null ? ` · Cint ${m.waist_cm} cm` : ''}
                       {m.abdomen_cm != null ? ` · Abd ${m.abdomen_cm} cm` : ''}
                     </p>
                     {m.notes && (
