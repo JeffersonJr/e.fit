@@ -42,7 +42,7 @@ function DashboardEntry() {
 }
 
 function RootEntry() {
-  const { userId, loading, isLocalFallback } = useAuth();
+  const { userId, loading } = useAuth();
   if (Capacitor.isNativePlatform()) {
     if (loading) {
       return (
@@ -53,16 +53,16 @@ function RootEntry() {
         </div>
       );
     }
-    return <Navigate to={userId || isLocalFallback ? '/app' : '/login'} replace />;
+    return <Navigate to={userId ? '/app' : '/login'} replace />;
   }
   return <LandingPage />;
 }
 
 function LoginEntry() {
-  const { userId, loading, isLocalFallback, onboardingDone } = useAuth();
+  const { userId, loading, onboardingDone } = useAuth();
   const location = useLocation();
   if (loading) return null;
-  if (!userId && !isLocalFallback) return null;
+  if (!userId) return null;
   const routeState = location.state as { from?: string } | null;
   const from = routeState?.from;
   const destination = !onboardingDone

@@ -4,7 +4,10 @@ import {
   ClipboardCheck,
   Dumbbell,
   LineChart,
+  Mail,
   MessageCircle,
+  Phone,
+  Instagram,
   ShoppingBasket,
   Sparkles,
   Utensils,
@@ -13,6 +16,7 @@ import { Link } from 'react-router-dom';
 import { BrandLogo } from '@/components/BrandLogo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useAuth } from '@/hooks/useAuth';
+import { SITE_CONFIG } from '@/config/siteConfig';
 
 const productFeatures = [
   {
@@ -50,7 +54,7 @@ const productFeatures = [
 export function LandingPage() {
   const { userId, loading: authLoading } = useAuth();
   const isAuthenticated = Boolean(userId);
-  const canOpenApp = isAuthenticated || authLoading;
+  const canOpenApp = isAuthenticated;
   return (
     <div className="pt-safe pb-safe min-h-dvh overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <header className="px-safe mx-auto flex w-full max-w-6xl items-center justify-between py-3">
@@ -59,7 +63,7 @@ export function LandingPage() {
           {!canOpenApp && <Link to="/login" className="touch-target hidden items-center rounded-xl px-3 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:inline-flex">Entrar</Link>}
           <ThemeToggle compact />
           <Link to={canOpenApp ? '/app' : '/login'} className="touch-target efit-gradient inline-flex items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold text-zinc-950 sm:px-4 sm:text-sm">
-            {canOpenApp ? 'Abrir o app' : 'Começar'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            {canOpenApp ? 'Abrir o app' : authLoading ? 'Acessar o app' : 'Começar'} <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </nav>
       </header>
@@ -161,14 +165,36 @@ export function LandingPage() {
           </div>
           <Link to="/login" className="touch-target efit-gradient inline-flex items-center justify-center gap-2 self-start rounded-xl px-5 text-sm font-extrabold text-zinc-950 lg:self-center">Conhecer o e.fit <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
         </section>
+
+        <section id="contato" aria-labelledby="contact-title" className="scroll-mt-6 border-t border-[var(--border-subtle)] py-12 sm:py-16">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold tracking-[0.16em] text-emerald-600 uppercase dark:text-emerald-400">Contato direto</p>
+            <h2 id="contact-title" className="mt-3 text-2xl font-extrabold tracking-tight">Fale com a equipe e.fit.</h2>
+            <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Dúvidas, sugestões ou uma ideia para compartilhar? Escolha o canal que for melhor para você.</p>
+          </div>
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <a href={`mailto:${SITE_CONFIG.contact.email}`} className="efit-surface touch-target flex min-w-0 items-center gap-3 rounded-2xl border p-4 transition-colors hover:border-emerald-500/40">
+              <Mail className="h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
+              <span className="min-w-0"><span className="block text-[11px] font-semibold text-[var(--text-muted)]">E-mail</span><span className="block break-all text-sm font-bold">{SITE_CONFIG.contact.email}</span></span>
+            </a>
+            <a href={SITE_CONFIG.contact.instagramUrl} target="_blank" rel="noopener noreferrer" className="efit-surface touch-target flex min-w-0 items-center gap-3 rounded-2xl border p-4 transition-colors hover:border-sky-500/40">
+              <Instagram className="h-5 w-5 shrink-0 text-sky-500" aria-hidden="true" />
+              <span className="min-w-0"><span className="block text-[11px] font-semibold text-[var(--text-muted)]">Instagram</span><span className="block truncate text-sm font-bold">{SITE_CONFIG.contact.instagramHandle}</span></span>
+            </a>
+            <a href={SITE_CONFIG.contact.whatsappUrl} target="_blank" rel="noopener noreferrer" className="efit-surface touch-target flex min-w-0 items-center gap-3 rounded-2xl border p-4 transition-colors hover:border-lime-500/40">
+              <Phone className="h-5 w-5 shrink-0 text-lime-600 dark:text-lime-400" aria-hidden="true" />
+              <span className="min-w-0"><span className="block text-[11px] font-semibold text-[var(--text-muted)]">WhatsApp</span><span className="block text-sm font-bold">{SITE_CONFIG.contact.whatsappDisplay}</span></span>
+            </a>
+          </div>
+        </section>
       </main>
 
       <footer className="px-safe mx-auto flex w-full max-w-6xl flex-col gap-4 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
         <div><span><strong className="text-[var(--text-secondary)]">e.fit</strong> · powered by evolves</span><p className="mt-1">Uma rotina de movimento, cuidado e progresso.</p></div>
         <nav aria-label="Links institucionais" className="flex flex-wrap gap-x-5 gap-y-2">
           <Link to="/app" className="hover:text-[var(--text-primary)]">Aplicativo</Link>
-          <Link to="/about" className="hover:text-[var(--text-primary)]">Sobre a Evolves</Link>
-          <Link to="/contact" className="hover:text-[var(--text-primary)]">Contato</Link>
+          <a href="https://www.evolves.site/pt/sobre" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--text-primary)]">Sobre a Evolves</a>
+          <a href="#contato" className="hover:text-[var(--text-primary)]">Contato</a>
         </nav>
       </footer>
     </div>

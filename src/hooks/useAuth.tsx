@@ -12,7 +12,6 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { recordAppActivity } from '@/services/activityService';
 import { touchUserPresence } from '@/services/presenceService';
-import { getOrCreateLocalUserId } from '@/services/localStore';
 import {
   getProfile,
   isOnboardingMarkedLocally,
@@ -98,10 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     try {
       if (!supabase || !isSupabaseConfigured) {
-        const localUid = getOrCreateLocalUserId();
-        setUserId(localUid);
+        setUserId(null);
         setSupabaseUser(null);
-        await loadProfileForUser(localUid);
+        setProfile(null);
+        setAuthError('O acesso ao e.fit exige uma sessão autenticada. A autenticação Supabase não está configurada neste ambiente.');
         return;
       }
 

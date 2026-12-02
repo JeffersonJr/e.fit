@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from './StateViews';
 import { ThemeToggle } from './ThemeToggle';
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { userId, loading, authError, retryAuth, isLocalFallback, signInWithEmail, signUpWithEmail, resendConfirmation, requestPasswordRecovery } = useAuth();
+  const { userId, loading, authError, retryAuth, signInWithEmail, signUpWithEmail, resendConfirmation, requestPasswordRecovery } = useAuth();
   const { showToast } = useToast();
   const { pathname } = useLocation();
 
@@ -23,7 +23,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const submitLock = useRef(false);
   const secondaryLock = useRef(false);
 
-  if (pathname === '/' || pathname === '/about' || pathname === '/contact' || pathname === '/reset-password') {
+  if (pathname === '/' || pathname === '/reset-password') {
     return <>{children}</>;
   }
 
@@ -47,7 +47,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (isLocalFallback || userId) {
+  if (userId) {
     return <>{children}</>;
   }
 
@@ -217,9 +217,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
           </div>
         </div>
         <p className="mt-4 text-center text-xs text-[var(--text-muted)]">
-          <Link to="/about" className="font-semibold text-emerald-500 hover:underline">Sobre</Link>
+          <a href="https://www.evolves.site/pt/sobre" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-500 hover:underline">Sobre a Evolves</a>
           {' · '}
-          <Link to="/contact" className="font-semibold text-emerald-500 hover:underline">Contato</Link>
+          <Link to="/#contato" className="font-semibold text-emerald-500 hover:underline">Contato</Link>
         </p>
       </div>
     </div>
