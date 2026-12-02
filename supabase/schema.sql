@@ -156,6 +156,8 @@ create table if not exists public.workout_sets (
   order_index integer not null default 0,
   set_type text not null default 'work' check (set_type in ('warmup', 'feeder', 'work', 'top')),
   target_reps integer not null default 10 check (target_reps >= 0),
+  target_reps_min integer,
+  target_reps_max integer,
   target_weight_kg numeric(7, 2) not null default 0 check (target_weight_kg >= 0),
   rest_seconds integer not null default 90 check (rest_seconds >= 0),
   rpe_target numeric(3, 1),
@@ -167,6 +169,13 @@ create table if not exists public.workout_sets (
 
 alter table public.workout_sets add column if not exists rir_target numeric(3, 1);
 alter table public.workout_sets add column if not exists tempo_under_tension text;
+alter table public.workout_sets add column if not exists target_reps_min integer;
+alter table public.workout_sets add column if not exists target_reps_max integer;
+alter table public.workout_sets drop constraint if exists workout_sets_rep_range_check;
+alter table public.workout_sets add constraint workout_sets_rep_range_check check (
+  (target_reps_min is null and target_reps_max is null)
+  or (target_reps_min is not null and target_reps_max is not null and target_reps_min > 0 and target_reps_max >= target_reps_min)
+);
 
 create index if not exists idx_workout_sets_exercise_id on public.workout_sets(workout_exercise_id);
 
@@ -204,6 +213,9 @@ create table if not exists public.session_sets (
   set_type text not null default 'work' check (set_type in ('warmup', 'feeder', 'work', 'top')),
   order_index integer not null default 0,
   actual_reps integer not null default 0 check (actual_reps >= 0),
+  target_reps_target integer,
+  target_reps_min integer,
+  target_reps_max integer,
   actual_weight_kg numeric(7, 2) not null default 0 check (actual_weight_kg >= 0),
   completed boolean not null default false,
   rest_seconds integer not null default 90 check (rest_seconds >= 0),
@@ -212,6 +224,15 @@ create table if not exists public.session_sets (
 );
 
 create index if not exists idx_session_sets_session_id on public.session_sets(session_id);
+
+alter table public.session_sets add column if not exists target_reps_target integer;
+alter table public.session_sets add column if not exists target_reps_min integer;
+alter table public.session_sets add column if not exists target_reps_max integer;
+alter table public.session_sets drop constraint if exists session_sets_rep_range_check;
+alter table public.session_sets add constraint session_sets_rep_range_check check (
+  (target_reps_min is null and target_reps_max is null)
+  or (target_reps_min is not null and target_reps_max is not null and target_reps_min > 0 and target_reps_max >= target_reps_min)
+);
 
 -- ----------------------------------------------------------------------------
 -- 8. weekly_routines

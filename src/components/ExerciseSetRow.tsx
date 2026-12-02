@@ -34,6 +34,8 @@ export interface EditableSetValue {
   localId: string;
   set_type: SetType;
   target_reps: number;
+  target_reps_min: number | null;
+  target_reps_max: number | null;
   target_weight_kg: number;
   rest_seconds: number;
   rpe_target: number | null;
@@ -48,6 +50,8 @@ interface ExerciseSetRowReadonlyProps {
   set: {
     set_type: SetType;
     target_reps: number;
+    target_reps_min?: number | null;
+    target_reps_max?: number | null;
     target_weight_kg: number;
     rest_seconds: number;
     rpe_target?: number | null;
@@ -94,7 +98,9 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
 
         <div className="flex flex-wrap items-center gap-3 font-semibold text-[var(--text-primary)]">
           <span>
-            {set.target_reps} {isDurationReps ? 'seg' : 'reps'}
+            {set.target_reps_min != null && set.target_reps_max != null
+              ? `${set.target_reps_min}–${set.target_reps_max}`
+              : set.target_reps} {isDurationReps ? 'seg' : 'reps'}
           </span>
           <span className="text-[var(--text-secondary)]">
             {set.target_weight_kg} kg
@@ -170,6 +176,42 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
       </div>
 
       {/* Campos numéricos principais (tabular-nums) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-[var(--text-muted)]">Meta de repetições</span>
+        <button
+          type="button"
+          aria-pressed={set.target_reps_min != null && set.target_reps_max != null}
+          onClick={() => onChange(set.target_reps_min != null && set.target_reps_max != null
+            ? { ...set, target_reps_min: null, target_reps_max: null }
+            : { ...set, target_reps_min: set.target_reps || 1, target_reps_max: Math.max(1, set.target_reps || 1) + 2 })}
+          className={`touch-target rounded-full border px-3 text-xs font-bold ${set.target_reps_min != null && set.target_reps_max != null ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'}`}
+        >
+          {set.target_reps_min != null && set.target_reps_max != null ? 'Faixa ativada' : 'Usar faixa'}
+        </button>
+      </div>
+      {set.target_reps_min != null && set.target_reps_max != null ? (
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">Mínimo (reps)</label>
+            <input type="number" min={1} value={set.target_reps_min} onChange={(e) => {
+              const min = Number(e.target.value) || 0;
+              onChange({ ...set, target_reps_min: min, target_reps: min });
+            }} className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">Máximo (reps)</label>
+            <input type="number" min={1} value={set.target_reps_max} onChange={(e) => onChange({ ...set, target_reps_max: Number(e.target.value) || 0 })} className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">Carga (kg)</label>
+            <input type="number" min={0} step="0.5" value={set.target_weight_kg} onChange={(e) => onChange({ ...set, target_weight_kg: Math.max(0, Number(e.target.value) || 0) })} className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">Descanso (s)</label>
+            <input type="number" min={0} step={5} value={set.rest_seconds} onChange={(e) => onChange({ ...set, rest_seconds: Math.max(0, Number(e.target.value) || 0) })} className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-semibold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none" />
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-3 gap-2">
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
@@ -225,6 +267,7 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
           />
         </div>
       </div>
+      )}
 
       {/* Campos de progressão: RPE, RIR, Tempo sob tensão e observação */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

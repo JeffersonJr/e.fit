@@ -63,6 +63,8 @@ export interface WorkoutSet {
   order_index: number;
   set_type: SetType;
   target_reps: number;
+  target_reps_min?: number | null;
+  target_reps_max?: number | null;
   target_weight_kg: number;
   rest_seconds: number;
   rpe_target: number | null;
@@ -108,6 +110,9 @@ export interface SessionSet {
   set_type: SetType;
   order_index: number;
   actual_reps: number;
+  target_reps_target?: number | null;
+  target_reps_min?: number | null;
+  target_reps_max?: number | null;
   actual_weight_kg: number;
   completed: boolean;
   rest_seconds: number;

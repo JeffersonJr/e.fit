@@ -313,13 +313,18 @@ export function ActiveWorkoutPage() {
   function persistDraft(nextSession: WorkoutSession) {
     setSession(nextSession);
     if (userId) {
-      void saveSessionDraft(userId, nextSession);
+      void saveSessionDraft(userId, nextSession).catch((err) => showToast({
+        type: 'error',
+        title: 'Não foi possível salvar a sessão',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+      }));
     }
   }
 
   function handleUpdateSet(
     setId: string,
-    patch: Partial<Pick<SessionSet, 'actual_reps' | 'actual_weight_kg' | 'completed'>>
+    patch: Partial<Pick<SessionSet, 'actual_reps' | 'actual_weight_kg' | 'completed' | 'notes'>>,
+    persist = true
   ) {
     if (!session) return;
     const targetBefore = session.sets.find((s) => s.id === setId);
@@ -331,7 +336,8 @@ export function ActiveWorkoutPage() {
       sets: nextSets,
       total_volume_kg: calculateSessionVolume(nextSets),
     };
-    persistDraft(nextSession);
+    if (persist) persistDraft(nextSession);
+    else setSession(nextSession);
 
     // Dispara timer de descanso automático ao concluir uma série
     if (
@@ -648,7 +654,7 @@ export function ActiveWorkoutPage() {
               Ver no Histórico
             </Link>
             <Link
-              to="/"
+              to="/app"
               className="touch-target inline-flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 text-sm font-semibold text-[var(--text-primary)]"
             >
               Ir para o Início
@@ -872,6 +878,11 @@ export function ActiveWorkoutPage() {
                         >
                           {typeMeta.label}
                         </span>
+                        <span className="mt-1 block whitespace-nowrap text-[10px] font-semibold text-[var(--text-muted)]">
+                          Meta: {s.target_reps_min != null && s.target_reps_max != null
+                            ? `${s.target_reps_min}–${s.target_reps_max}`
+                          : s.target_reps_target ?? s.actual_reps} reps
+                        </span>
                       </div>
 
                       <div>
@@ -885,8 +896,9 @@ export function ActiveWorkoutPage() {
                           onChange={(e) =>
                             handleUpdateSet(s.id, {
                               actual_reps: Math.max(0, Number(e.target.value) || 0),
-                            })
+                            }, false)
                           }
+                          onBlur={() => handleUpdateSet(s.id, { actual_reps: s.actual_reps })}
                           className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-bold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none"
                         />
                       </div>
@@ -906,8 +918,9 @@ export function ActiveWorkoutPage() {
                                 0,
                                 Number(e.target.value) || 0
                               ),
-                            })
+                            }, false)
                           }
+                          onBlur={() => handleUpdateSet(s.id, { actual_weight_kg: s.actual_weight_kg })}
                           className="tabular-nums h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm font-bold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none"
                         />
                       </div>
@@ -928,6 +941,21 @@ export function ActiveWorkoutPage() {
                       >
                         <Check className="h-5 w-5 stroke-[3]" aria-hidden="true" />
                       </button>
+                      <div className="col-span-full border-t border-[var(--border-subtle)] pt-2">
+                        <label htmlFor={`set-note-${s.id}`} className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                          Observação rápida <span className="font-normal">(opcional)</span>
+                        </label>
+                        <textarea
+                          id={`set-note-${s.id}`}
+                          value={s.notes ?? ''}
+                          rows={1}
+                          maxLength={500}
+                          placeholder="Ex.: ajuste do banco, sensação ou desconforto"
+                          onChange={(event) => handleUpdateSet(s.id, { notes: event.target.value }, false)}
+                          onBlur={() => handleUpdateSet(s.id, { notes: s.notes ?? null })}
+                          className="min-h-11 w-full resize-y scroll-mb-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
                     </div>
                   );
                 })}

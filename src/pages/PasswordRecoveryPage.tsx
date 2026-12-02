@@ -36,7 +36,7 @@ export function PasswordRecoveryPage() {
       setPassword('');
       setConfirmation('');
       setSuccess('Senha redefinida. Você já pode entrar com a nova senha.');
-      window.setTimeout(() => navigate('/', { replace: true }), 1200);
+      window.setTimeout(() => navigate('/login', { replace: true }), 1200);
     } catch (err) {
       setError(friendlyRequestError(err, 'O link pode ter expirado. Solicite uma nova recuperação e tente novamente.'));
     } finally {
@@ -67,7 +67,7 @@ export function PasswordRecoveryPage() {
           {success && <p role="status" className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">{success}</p>}
           <button type="submit" disabled={submitting || !password || !confirmation} className="touch-target efit-gradient w-full rounded-xl px-4 text-sm font-bold text-zinc-950 disabled:opacity-60">{submitting ? 'Salvando senha...' : 'Salvar nova senha'}</button>
         </form>
-        <p className="mt-4 text-center text-xs text-[var(--text-muted)]"><Link to="/" className="font-semibold text-emerald-600 hover:underline">Voltar para entrar</Link></p>
+        <p className="mt-4 text-center text-xs text-[var(--text-muted)]"><Link to="/login" className="font-semibold text-emerald-600 hover:underline">Voltar para entrar</Link></p>
       </section>
     </main>
   );

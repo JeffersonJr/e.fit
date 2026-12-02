@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { AppShell } from '@/components/AppShell';
 import { AuthGate } from '@/components/AuthGate';
+import { LoadingState } from '@/components/StateViews';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { LandingPage } from '@/pages/LandingPage';
 import { ThemeProvider } from '@/hooks/useTheme';
 import { ToastProvider } from '@/hooks/useToast';
 import { ActiveWorkoutPage } from '@/pages/ActiveWorkoutPage';
@@ -11,6 +14,7 @@ import { CreateAiWorkoutPage } from '@/pages/CreateAiWorkoutPage';
 import { CreateWorkoutPage } from '@/pages/CreatePages';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DietPage } from '@/pages/DietPage';
+import { ShoppingChecklistPage } from '@/pages/ShoppingChecklistPage';
 import { EditWorkoutPage } from '@/pages/EditWorkoutPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
@@ -37,9 +41,42 @@ function DashboardEntry() {
   );
 }
 
+function RootEntry() {
+  const { userId, loading, isLocalFallback } = useAuth();
+  if (Capacitor.isNativePlatform()) {
+    if (loading) {
+      return (
+        <div className="px-safe pt-safe flex min-h-dvh items-center justify-center">
+          <div className="w-full max-w-sm">
+            <LoadingState message="Abrindo seu espaço e.fit..." />
+          </div>
+        </div>
+      );
+    }
+    return <Navigate to={userId || isLocalFallback ? '/app' : '/login'} replace />;
+  }
+  if (!loading && userId && !isLocalFallback) return <Navigate to="/app" replace />;
+  return <LandingPage />;
+}
+
+function LoginEntry() {
+  const { userId, loading, isLocalFallback, onboardingDone } = useAuth();
+  const location = useLocation();
+  if (loading) return null;
+  if (!userId && !isLocalFallback) return null;
+  const routeState = location.state as { from?: string } | null;
+  const from = routeState?.from;
+  const destination = !onboardingDone
+    ? '/onboarding'
+    : from?.startsWith('/') && !from.startsWith('//') && from !== '/login'
+      ? from
+      : '/app';
+  return <Navigate to={destination} replace />;
+}
+
 function OnboardingEntry() {
   const { onboardingDone } = useAuth();
-  if (onboardingDone) return <Navigate to="/" replace />;
+  if (onboardingDone) return <Navigate to="/app" replace />;
   return <OnboardingPage />;
 }
 
@@ -55,11 +92,13 @@ export function App() {
           <BrowserRouter>
             <AuthGate>
               <Routes>
+                <Route path="/" element={<RootEntry />} />
+                <Route path="/login" element={<LoginEntry />} />
                 <Route path="/reset-password" element={<PasswordRecoveryPage />} />
                 <Route path="/feedback" element={<WithShell><FeedbackPage /></WithShell>} />
                 <Route path="/dashboardefit" element={<WithShell><AdminDashboardPage /></WithShell>} />
                 <Route path="/onboarding" element={<OnboardingEntry />} />
-                <Route path="/" element={<DashboardEntry />} />
+                <Route path="/app" element={<DashboardEntry />} />
                 <Route
                   path="/workouts"
                   element={
@@ -121,6 +160,14 @@ export function App() {
                   element={
                     <WithShell>
                       <DietPage />
+                    </WithShell>
+                  }
+                />
+                <Route
+                  path="/shopping"
+                  element={
+                    <WithShell>
+                      <ShoppingChecklistPage />
                     </WithShell>
                   }
                 />

@@ -93,7 +93,7 @@ export function OnboardingPage() {
       } else {
         showToast({ type: 'success', title: 'Perfil configurado!', description: 'Suas estimativas iniciais estão prontas.' });
       }
-      navigate('/', { replace: true });
+      navigate('/app', { replace: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Não foi possível salvar seu perfil agora.';
       setError(message);

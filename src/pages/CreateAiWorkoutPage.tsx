@@ -145,6 +145,16 @@ export function CreateAiWorkoutPage() {
       showToast({ type: 'error', title: 'Informe um nome para o treino.' });
       return;
     }
+    for (const exercise of preview.exercises) {
+      for (let index = 0; index < exercise.sets.length; index += 1) {
+        const set = exercise.sets[index];
+        const hasRange = set.target_reps_min != null || set.target_reps_max != null;
+        if (hasRange && (!Number.isInteger(set.target_reps_min) || !Number.isInteger(set.target_reps_max) || set.target_reps_min! < 1 || set.target_reps_max! < set.target_reps_min!)) {
+          showToast({ type: 'error', title: 'Revise a faixa de repetições', description: `Confira o mínimo e o máximo da série ${index + 1} de ${exercise.exercise_name}.` });
+          return;
+        }
+      }
+    }
 
     setSaving(true);
     try {
@@ -160,7 +170,9 @@ export function CreateAiWorkoutPage() {
           notes: ex.rationale,
           sets: ex.sets.map((s) => ({
             set_type: s.set_type,
-            target_reps: s.target_reps,
+            target_reps: s.target_reps_min ?? s.target_reps,
+            target_reps_min: s.target_reps_min ?? null,
+            target_reps_max: s.target_reps_max ?? null,
             target_weight_kg: s.target_weight_kg,
             rest_seconds: s.rest_seconds,
             rpe_target: s.rpe_target,
@@ -616,28 +628,51 @@ export function CreateAiWorkoutPage() {
                   {ex.sets.map((s, sIdx) => (
                     <div
                       key={sIdx}
-                      className="tabular-nums grid grid-cols-4 items-center gap-2 rounded-xl bg-[var(--bg-elevated)] p-2.5 text-xs"
+                      className="tabular-nums grid grid-cols-2 items-center gap-2 rounded-xl bg-[var(--bg-elevated)] p-2.5 text-xs sm:grid-cols-4"
                     >
                       <span className="font-bold uppercase text-emerald-500">
                         {s.set_type}
                       </span>
-                      <label className="flex items-center gap-1">
-                        <span className="text-[var(--text-muted)]">Reps</span>
-                        <input
-                          type="number"
-                          min={1}
-                          value={s.target_reps}
-                          onChange={(e) => {
-                            const nextEx = [...preview.exercises];
-                            nextEx[idx].sets[sIdx].target_reps = Math.max(
-                              1,
-                              Number(e.target.value) || 1
-                            );
-                            setPreview({ ...preview, exercises: nextEx });
-                          }}
-                          className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-bold"
-                        />
-                      </label>
+                      <div className="min-w-0">
+                        <button type="button" onClick={() => {
+                          const nextEx = [...preview.exercises];
+                          const set = nextEx[idx].sets[sIdx];
+                          if (set.target_reps_min != null && set.target_reps_max != null) {
+                            set.target_reps_min = null;
+                            set.target_reps_max = null;
+                          } else {
+                            set.target_reps_min = set.target_reps;
+                            set.target_reps_max = set.target_reps + 2;
+                          }
+                          setPreview({ ...preview, exercises: nextEx });
+                        }} className="mb-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                          {s.target_reps_min != null && s.target_reps_max != null ? 'Faixa ativada' : 'Usar faixa'}
+                        </button>
+                        {s.target_reps_min != null && s.target_reps_max != null ? (
+                          <div className="grid grid-cols-2 gap-1">
+                            <input type="number" min={1} aria-label={`Mínimo de repetições da série ${sIdx + 1}`} value={s.target_reps_min} onChange={(e) => {
+                              const nextEx = [...preview.exercises];
+                              nextEx[idx].sets[sIdx].target_reps_min = Number(e.target.value) || 0;
+                              nextEx[idx].sets[sIdx].target_reps = Number(e.target.value) || 0;
+                              setPreview({ ...preview, exercises: nextEx });
+                            }} className="h-8 min-w-0 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-bold" />
+                            <input type="number" min={1} aria-label={`Máximo de repetições da série ${sIdx + 1}`} value={s.target_reps_max} onChange={(e) => {
+                              const nextEx = [...preview.exercises];
+                              nextEx[idx].sets[sIdx].target_reps_max = Number(e.target.value) || 0;
+                              setPreview({ ...preview, exercises: nextEx });
+                            }} className="h-8 min-w-0 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-bold" />
+                          </div>
+                        ) : (
+                          <label className="flex items-center gap-1">
+                            <span className="text-[var(--text-muted)]">Reps</span>
+                            <input type="number" min={1} value={s.target_reps} onChange={(e) => {
+                              const nextEx = [...preview.exercises];
+                              nextEx[idx].sets[sIdx].target_reps = Math.max(1, Number(e.target.value) || 1);
+                              setPreview({ ...preview, exercises: nextEx });
+                            }} className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-bold" />
+                          </label>
+                        )}
+                      </div>
                       <label className="flex items-center gap-1">
                         <span className="text-[var(--text-muted)]">kg</span>
                         <input

@@ -15,6 +15,22 @@ export interface LocalUserData {
   diets: Diet[];
   bodyMetrics: BodyMetric[];
   shoppingInventory?: Record<string, number>;
+  shoppingChecklist?: LocalShoppingChecklist;
+}
+
+export interface ShoppingChecklistItem {
+  id: string;
+  item_key: string;
+  name: string;
+  purchase_quantity: number;
+  purchase_unit: string;
+  period_days: 7 | 30;
+  checked: boolean;
+}
+
+export interface LocalShoppingChecklist {
+  period_days: 7 | 30;
+  items: ShoppingChecklistItem[];
 }
 
 const STORAGE_PREFIX = 'efit_data_v1_';
@@ -107,4 +123,16 @@ export function saveShoppingInventoryAmount(
       [itemKey]: Math.max(0, Number.isFinite(quantity) ? quantity : 0),
     },
   });
+}
+
+export function readLocalShoppingChecklist(userId: string): LocalShoppingChecklist {
+  return readLocalUserData(userId).shoppingChecklist ?? { period_days: 7, items: [] };
+}
+
+export function writeLocalShoppingChecklist(
+  userId: string,
+  checklist: LocalShoppingChecklist
+): void {
+  const store = readLocalUserData(userId);
+  writeLocalUserData(userId, { ...store, shoppingChecklist: checklist });
 }

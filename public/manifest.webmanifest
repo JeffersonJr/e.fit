@@ -2,7 +2,7 @@
   "name": "e.fit — powered by evolves",
   "short_name": "e.fit",
   "description": "Acompanhamento de treinos, IA, rotina semanal, dieta e evolução física — powered by evolves.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

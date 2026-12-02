@@ -19,7 +19,7 @@ import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
 
 const PRIMARY_NAV = [
-  { to: '/', label: 'Início', icon: Home, end: true },
+  { to: '/app', label: 'Início', icon: Home, end: true },
   { to: '/workouts', label: 'Treinos', icon: Dumbbell, end: false },
   { to: '/create', label: 'Criar', icon: PlusCircle, end: false },
   { to: '/diet', label: 'Dieta', icon: Utensils, end: false },
@@ -45,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Sidebar Desktop (>= 768px) */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] md:flex">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
-          <Link to="/" aria-label="Ir para o início do e.fit">
+          <Link to="/app" aria-label="Ir para o início do e.fit">
             <BrandLogo size="sm" />
           </Link>
         </div>
@@ -117,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Header Mobile (< 768px) com respiro e safe-area-insets */}
       <header className="pt-safe px-safe sticky top-0 z-20 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 pb-3 backdrop-blur-md md:hidden">
-        <Link to="/" aria-label="e.fit início">
+        <Link to="/app" aria-label="e.fit início">
           <BrandLogo size="sm" />
         </Link>
         <div className="flex items-center gap-2">

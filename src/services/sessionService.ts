@@ -102,6 +102,9 @@ export async function startWorkoutSession(
         set_type: s.set_type,
         order_index: orderCounter,
         actual_reps: s.target_reps,
+        target_reps_target: s.target_reps,
+        target_reps_min: s.target_reps_min ?? null,
+        target_reps_max: s.target_reps_max ?? null,
         actual_weight_kg: s.target_weight_kg,
         completed: false,
         rest_seconds: s.rest_seconds,
@@ -168,6 +171,9 @@ export async function startWorkoutSession(
         set_type: s.set_type,
         order_index: s.order_index,
         actual_reps: s.actual_reps,
+        target_reps_target: s.target_reps_target ?? null,
+        target_reps_min: s.target_reps_min ?? null,
+        target_reps_max: s.target_reps_max ?? null,
         actual_weight_kg: s.actual_weight_kg,
         completed: false,
         rest_seconds: s.rest_seconds,
@@ -197,6 +203,25 @@ export async function saveSessionDraft(
   userId: string,
   session: WorkoutSession
 ): Promise<void> {
+  let previousSets: SessionSet[] | null = null;
+  if (session.workout_id) {
+    const previousRaw = localStorage.getItem(getDraftKey(userId, session.workout_id));
+    if (previousRaw) {
+      try {
+        previousSets = (JSON.parse(previousRaw) as WorkoutSession).sets ?? null;
+      } catch {
+        previousSets = null;
+      }
+    }
+  }
+  const setState = (sets: SessionSet[]) => sets.map((set) => ({
+    id: set.id,
+    actual_reps: set.actual_reps,
+    actual_weight_kg: set.actual_weight_kg,
+    completed: set.completed,
+    notes: set.notes,
+  }));
+  const setsChanged = !previousSets || JSON.stringify(setState(previousSets)) !== JSON.stringify(setState(session.sets));
   const computedVolume = calculateSessionVolume(session.sets);
   const updated: WorkoutSession = {
     ...session,
@@ -222,7 +247,7 @@ export async function saveSessionDraft(
     return;
   }
 
-  await supabase
+  const { error: sessionError } = await supabase
     .from('workout_sessions')
     .update({
       duration_seconds: updated.duration_seconds,
@@ -232,6 +257,32 @@ export async function saveSessionDraft(
     })
     .eq('id', updated.id)
     .eq('user_id', userId);
+  if (sessionError) throw sessionError;
+
+  if (updated.sets.length > 0 && setsChanged) {
+    const { error: setsError } = await supabase.from('session_sets').upsert(
+      updated.sets.map((set) => ({
+        id: set.id,
+        session_id: updated.id,
+        workout_set_id: set.workout_set_id,
+        workout_exercise_id: set.workout_exercise_id,
+        exercise_name: set.exercise_name,
+        muscle_group: set.muscle_group,
+        set_type: set.set_type,
+        order_index: set.order_index,
+        actual_reps: set.actual_reps,
+        target_reps_target: set.target_reps_target ?? null,
+        actual_weight_kg: set.actual_weight_kg,
+        target_reps_min: set.target_reps_min ?? null,
+        target_reps_max: set.target_reps_max ?? null,
+        completed: set.completed,
+        rest_seconds: set.rest_seconds,
+        notes: set.notes,
+      })),
+      { onConflict: 'id' }
+    );
+    if (setsError) throw setsError;
+  }
 }
 
 export async function completeWorkoutSession(
@@ -327,6 +378,9 @@ export async function completeWorkoutSession(
         set_type: s.set_type,
         order_index: idx,
         actual_reps: s.actual_reps,
+        target_reps_target: s.target_reps_target ?? null,
+        target_reps_min: s.target_reps_min ?? null,
+        target_reps_max: s.target_reps_max ?? null,
         actual_weight_kg: s.actual_weight_kg,
         completed: s.completed,
         rest_seconds: s.rest_seconds,
@@ -410,6 +464,9 @@ function normalizeSupabaseSession(row: any): WorkoutSession {
       set_type: s.set_type ?? 'work',
       order_index: s.order_index ?? 0,
       actual_reps: Number(s.actual_reps ?? 0),
+      target_reps_target: s.target_reps_target != null ? Number(s.target_reps_target) : null,
+      target_reps_min: s.target_reps_min != null ? Number(s.target_reps_min) : null,
+      target_reps_max: s.target_reps_max != null ? Number(s.target_reps_max) : null,
       actual_weight_kg: Number(s.actual_weight_kg ?? 0),
       completed: Boolean(s.completed),
       rest_seconds: Number(s.rest_seconds ?? 90),

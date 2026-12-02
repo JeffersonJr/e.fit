@@ -22,7 +22,7 @@ export function NotFoundPage() {
           O endereço pode estar incorreto ou a página não está mais disponível.
         </p>
         <Link
-          to="/"
+          to="/app"
           className="touch-target efit-gradient mt-5 inline-flex items-center gap-2 rounded-xl px-4 text-sm font-bold text-zinc-950"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />

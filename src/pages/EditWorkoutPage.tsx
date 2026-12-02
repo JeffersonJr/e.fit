@@ -46,6 +46,8 @@ function makeDefaultSet(): EditableSetValue {
     localId: createId(),
     set_type: 'work',
     target_reps: 10,
+    target_reps_min: null,
+    target_reps_max: null,
     target_weight_kg: 0,
     rest_seconds: 90,
     rpe_target: null,
@@ -116,6 +118,8 @@ export function EditWorkoutPage() {
                 localId: createId(),
                 set_type: s.set_type,
                 target_reps: s.target_reps,
+                target_reps_min: null,
+                target_reps_max: null,
                 target_weight_kg: s.target_weight_kg,
                 rest_seconds: s.rest_seconds,
                 rpe_target: null,
@@ -163,6 +167,8 @@ export function EditWorkoutPage() {
             localId: s.id || createId(),
             set_type: s.set_type,
             target_reps: s.target_reps,
+            target_reps_min: s.target_reps_min ?? null,
+            target_reps_max: s.target_reps_max ?? null,
             target_weight_kg: s.target_weight_kg,
             rest_seconds: s.rest_seconds,
             rpe_target: s.rpe_target ?? null,
@@ -344,6 +350,22 @@ export function EditWorkoutPage() {
     if (emptySets) {
       return `O exercício "${emptySets.exercise_name}" precisa de pelo menos 1 série.`;
     }
+    for (const exercise of exercises) {
+      for (let index = 0; index < exercise.sets.length; index += 1) {
+        const set = exercise.sets[index];
+        const rangeEnabled = set.target_reps_min != null || set.target_reps_max != null;
+        if (rangeEnabled) {
+          if (!Number.isInteger(set.target_reps_min) || !Number.isInteger(set.target_reps_max) || set.target_reps_min! < 1 || set.target_reps_max! < 1) {
+            return `Informe repetições mínimas e máximas válidas na série ${index + 1} de "${exercise.exercise_name}".`;
+          }
+          if (set.target_reps_min! > set.target_reps_max!) {
+            return `O mínimo não pode ser maior que o máximo na série ${index + 1} de "${exercise.exercise_name}".`;
+          }
+        } else if (!Number.isInteger(set.target_reps) || set.target_reps < 1) {
+          return `Informe uma meta de repetições maior que zero na série ${index + 1} de "${exercise.exercise_name}".`;
+        }
+      }
+    }
     return null;
   }
 
@@ -362,7 +384,9 @@ export function EditWorkoutPage() {
         notes: ex.notes.trim() || null,
         sets: ex.sets.map((s) => ({
           set_type: s.set_type,
-          target_reps: Math.max(0, Number(s.target_reps) || 0),
+          target_reps: s.target_reps_min ?? Math.max(0, Number(s.target_reps) || 0),
+          target_reps_min: s.target_reps_min,
+          target_reps_max: s.target_reps_max,
           target_weight_kg: Math.max(0, Number(s.target_weight_kg) || 0),
           rest_seconds: Math.max(0, Number(s.rest_seconds) || 0),
           rpe_target: s.rpe_target,

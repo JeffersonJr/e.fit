@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { useToast } from '@/hooks/useToast';
@@ -23,6 +23,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const submitLock = useRef(false);
   const secondaryLock = useRef(false);
 
+  if (pathname === '/' || pathname === '/about' || pathname === '/contact' || pathname === '/reset-password') {
+    return <>{children}</>;
+  }
+
   if (loading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-primary)] p-4">
@@ -32,8 +36,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </div>
     );
   }
-
-  if (pathname === '/reset-password') return <>{children}</>;
 
   if (authError) {
     return (
@@ -45,8 +47,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (isLocalFallback || userId || pathname === '/about' || pathname === '/contact') {
+  if (isLocalFallback || userId) {
     return <>{children}</>;
+  }
+
+  if (pathname !== '/login') {
+    return <Navigate to="/login" replace state={{ from: pathname }} />;
   }
 
   async function handleSubmit(e: FormEvent) {

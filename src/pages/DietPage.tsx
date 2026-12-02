@@ -7,11 +7,13 @@ import {
   Plus,
   Save,
   ShoppingCart,
+  ClipboardCheck,
   Trash2,
   Utensils,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   computeMealMacros,
@@ -34,6 +36,7 @@ import {
   saveShoppingInventoryAmount,
 } from '@/services/localStore';
 import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
+import { saveShoppingChecklist, type ShoppingChecklistInput } from '@/services/shoppingService';
 import type { Diet, IngredientUnit } from '@/types';
 import type { NutritionFood } from '@/data/nutritionLibrary';
 
@@ -100,7 +103,55 @@ function getPackageReference(name: string, unit: IngredientUnit) {
   if (unit === 'un' && /ovos?/i.test(name)) {
     return { size: 12, label: 'dúzia' };
   }
+  if (unit === 'g' && /p[aã]o de forma|p[aã]o integral|torrada|wrap|tortilha/i.test(name)) {
+    return { size: 450, label: 'pacote' };
+  }
+  if (unit === 'un' && /p[aã]o de forma|p[aã]o integral|torrada|wrap|tortilha/i.test(name)) {
+    return { size: 1, label: 'pacote' };
+  }
   return null;
+}
+
+interface ShoppingPurchaseOption {
+  id: string;
+  label: string;
+  unit: string;
+  factor: number;
+}
+
+function getShoppingPurchaseOptions(
+  name: string,
+  unit: IngredientUnit,
+  packageReference: ReturnType<typeof getPackageReference>
+): ShoppingPurchaseOption[] {
+  const options: ShoppingPurchaseOption[] = [];
+  if (unit === 'g') {
+    options.push({ id: 'g', label: 'Gramas (g)', unit: 'g', factor: 1 });
+    options.push({ id: 'kg', label: 'Quilos (kg)', unit: 'kg', factor: 1000 });
+  } else if (unit === 'ml') {
+    options.push({ id: 'ml', label: 'Mililitros (ml)', unit: 'ml', factor: 1 });
+    options.push({ id: 'l', label: 'Litros (L)', unit: 'L', factor: 1000 });
+  } else if (unit === 'un') {
+    options.push({ id: 'un', label: 'Unidades', unit: 'un', factor: 1 });
+  } else {
+    options.push({ id: 'col', label: 'Colheres', unit: 'col', factor: 1 });
+  }
+  if (packageReference) {
+    options.push({
+      id: 'package',
+      label: `${packageReference.label[0].toLocaleUpperCase('pt-BR')}${packageReference.label.slice(1)}${packageReference.size === 1 ? '' : ` (${packageReference.size} ${unit})`}`,
+      unit: packageReference.label,
+      factor: packageReference.size,
+    });
+  }
+  if (unit === 'un' && /ovos?/i.test(name) && !packageReference) {
+    options.push({ id: 'dozen', label: 'Dúzias', unit: 'dúzia', factor: 12 });
+  }
+  return options;
+}
+
+function formatShoppingAmount(value: number): string {
+  return value.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 }
 
 function findNutritionFood(foods: NutritionFood[], name: string): NutritionFood | undefined {
@@ -166,6 +217,7 @@ function createDefaultMeal(): EditableMeal {
 }
 
 export function DietPage() {
+  const navigate = useNavigate();
   const { userId } = useAuth();
   const { showToast } = useToast();
 
@@ -188,6 +240,8 @@ export function DietPage() {
   >({});
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [purchaseUnits, setPurchaseUnits] = useState<Record<string, string>>({});
+  const [savingChecklist, setSavingChecklist] = useState(false);
 
   // Editor de dieta
   const [editing, setEditing] = useState(false);
@@ -355,7 +409,7 @@ export function DietPage() {
           ing.variants.find((v) => v.id === chosenId) ?? ing.variants[0];
         if (!active || !active.name.trim()) continue;
 
-        const key = `${active.name.trim().toLowerCase()}__${active.unit}`;
+        const key = shoppingItemKey(active.name, active.unit);
         const existing = map.get(key);
         if (existing) {
           existing.quantity += Number(active.quantity || 0);
@@ -385,6 +439,13 @@ export function DietPage() {
           remaining > 0 && packageReference
             ? Math.ceil(remaining / packageReference.size)
             : 0;
+        const purchaseOptions = getShoppingPurchaseOptions(item.name, item.unit, packageReference);
+        const preferredUnitId = purchaseUnits[key]
+          ?? (packageReference ? 'package' : item.unit === 'g' && remaining >= 1000 ? 'kg' : item.unit);
+        const purchaseOption = purchaseOptions.find((option) => option.id === preferredUnitId) ?? purchaseOptions[0];
+        const purchaseAmount = purchaseOption?.id === 'package'
+          ? packageCount
+          : remaining / (purchaseOption?.factor ?? 1);
         return {
           ...item,
           key,
@@ -393,9 +454,12 @@ export function DietPage() {
           remaining,
           packageReference,
           packageCount,
+          purchaseOptions,
+          purchaseOption,
+          purchaseAmount,
         };
       }),
-    [shoppingItems, shoppingPeriod, shoppingInventory]
+    [shoppingItems, shoppingPeriod, shoppingInventory, purchaseUnits]
   );
 
   function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
@@ -692,19 +756,15 @@ export function DietPage() {
   }
 
   async function handleCopyShoppingList() {
-    if (shoppingPlan.length === 0) {
+    const itemsToBuy = shoppingPlan.filter((item) => item.remaining > 0);
+    if (itemsToBuy.length === 0) {
       showToast({ type: 'info', title: 'A lista de compras está vazia.' });
       return;
     }
-    const text = shoppingPlan
+    const text = itemsToBuy
       .map((item) => {
-        const packageText = item.packageCount
-          ? ` (${item.packageCount} ${item.packageReference?.label}${
-              item.packageCount > 1 ? 's' : ''
-            } de ${item.packageReference?.size} ${item.unit})`
-          : '';
-        const enoughStock = item.remaining === 0 ? ' (estoque suficiente)' : '';
-        return `- ${item.name}: ${item.remaining} ${item.unit} a comprar${packageText}${enoughStock}`;
+        const option = item.purchaseOption;
+        return `- ${item.name}: ${formatShoppingAmount(item.purchaseAmount)} ${option?.unit ?? item.unit} a comprar (exato: ${formatShoppingAmount(item.remaining)} ${item.unit})`;
       })
       .join('\n');
     try {
@@ -729,6 +789,32 @@ export function DietPage() {
         title: 'Não foi possível copiar a lista',
         description: err instanceof Error ? err.message : 'Tente novamente.',
       });
+    }
+  }
+
+  async function handleOpenMarketChecklist() {
+    if (!userId || savingChecklist) return;
+    const items: ShoppingChecklistInput[] = shoppingPlan
+      .filter((item) => item.remaining > 0)
+      .map((item) => ({
+        item_key: item.key,
+        name: item.name,
+        purchase_quantity: item.purchaseAmount,
+        purchase_unit: item.purchaseOption?.unit ?? item.unit,
+      }));
+    if (items.length === 0) {
+      showToast({ type: 'info', title: 'Você já tem tudo o que precisa em casa.' });
+      return;
+    }
+    setSavingChecklist(true);
+    try {
+      await saveShoppingChecklist(userId, shoppingPeriod, items);
+      setShoppingOpen(false);
+      navigate('/shopping');
+    } catch (err) {
+      setInventoryError(err instanceof Error ? err.message : 'Não foi possível preparar o checklist do mercado.');
+    } finally {
+      setSavingChecklist(false);
     }
   }
 
@@ -1414,6 +1500,17 @@ export function DietPage() {
                             Necessário: {item.required.toLocaleString('pt-BR')} {item.unit}
                             {item.category ? ` · ${item.category}` : ''}
                           </p>
+                          <label className="mt-2 block text-[10px] font-semibold text-[var(--text-secondary)]">
+                            Comprar em
+                            <select
+                              aria-label={`Forma de compra de ${item.name}`}
+                              value={item.purchaseOption?.id ?? item.unit}
+                              onChange={(event) => setPurchaseUnits((current) => ({ ...current, [item.key]: event.target.value }))}
+                              className="mt-1 h-8 w-full max-w-[min(52vw,14rem)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 pr-7 text-xs text-[var(--text-primary)]"
+                            >
+                              {item.purchaseOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                            </select>
+                          </label>
                         </div>
                         <label className="shrink-0 text-[10px] font-semibold text-[var(--text-secondary)]">
                           Já tenho
@@ -1467,9 +1564,12 @@ export function DietPage() {
                             {item.remaining.toLocaleString('pt-BR')} {item.unit}
                           </strong>{' '}
                           para o período.
+                          <span className="mt-0.5 block">
+                            Forma selecionada: <strong>{formatShoppingAmount(item.purchaseAmount)} {item.purchaseOption?.unit ?? item.unit}</strong>.
+                          </span>
                           {packageReference && (
                             <span className="mt-0.5 block">
-                              Sugestão: comprar {item.packageCount}{' '}
+                              Equivale a {item.packageCount}{' '}
                               {packageReference.label}
                               {item.packageCount > 1 ? 's' : ''} de{' '}
                               {packageReference.size} {item.unit}.
@@ -1488,14 +1588,25 @@ export function DietPage() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleCopyShoppingList()}
-              className="touch-target efit-gradient mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold text-zinc-950"
-            >
-              <Copy className="h-4 w-4" aria-hidden="true" />
-              Copiar Lista
-            </button>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyShoppingList()}
+                className="touch-target inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--text-primary)]"
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                Copiar lista
+              </button>
+              <button
+                type="button"
+                disabled={savingChecklist || inventoryLoading || shoppingPlan.every((item) => item.remaining <= 0)}
+                onClick={() => void handleOpenMarketChecklist()}
+                className="touch-target efit-gradient inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 text-xs font-bold text-zinc-950 disabled:opacity-50"
+              >
+                <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+                {savingChecklist ? 'Preparando checklist…' : 'Checklist do mercado'}
+              </button>
+            </div>
           </div>
         </div>
       )}

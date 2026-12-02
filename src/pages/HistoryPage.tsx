@@ -457,7 +457,7 @@ export function HistoryPage() {
               {selectedSession.sets.map((s, idx) => (
                 <div
                   key={s.id}
-                  className="tabular-nums flex items-center justify-between rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                  className="tabular-nums flex flex-col gap-1 rounded-xl bg-[var(--bg-elevated)] px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
                     <span className="font-bold text-[var(--text-primary)]">
@@ -466,6 +466,10 @@ export function HistoryPage() {
                     <span className="ml-2 text-[var(--text-muted)]">
                       ({s.set_type})
                     </span>
+                    {s.target_reps_target != null && (
+                      <span className="ml-2 text-[var(--text-muted)]">Meta {s.target_reps_min != null && s.target_reps_max != null ? `${s.target_reps_min}–${s.target_reps_max}` : s.target_reps_target} reps</span>
+                    )}
+                    {s.notes && <p className="mt-1 max-w-xl text-[11px] leading-relaxed text-[var(--text-secondary)]">Nota: {s.notes}</p>}
                   </div>
                   <span
                     className={`font-bold ${

@@ -7,6 +7,8 @@ import { createId, readLocalUserData, writeLocalUserData } from './localStore';
 export interface WorkoutSetInput {
   set_type: WorkoutSet['set_type'];
   target_reps: number;
+  target_reps_min?: number | null;
+  target_reps_max?: number | null;
   target_weight_kg: number;
   rest_seconds: number;
   rpe_target?: number | null;
@@ -120,6 +122,8 @@ function buildLocalExercises(
       order_index: setIndex,
       set_type: s.set_type,
       target_reps: s.target_reps,
+      target_reps_min: s.target_reps_min ?? null,
+      target_reps_max: s.target_reps_max ?? null,
       target_weight_kg: s.target_weight_kg,
       rest_seconds: s.rest_seconds,
       rpe_target: s.rpe_target ?? null,
@@ -171,6 +175,8 @@ async function insertSupabaseWorkoutExercises(
         order_index: setIndex,
         set_type: s.set_type,
         target_reps: s.target_reps,
+        target_reps_min: s.target_reps_min ?? null,
+        target_reps_max: s.target_reps_max ?? null,
         target_weight_kg: s.target_weight_kg,
         rest_seconds: s.rest_seconds,
         rpe_target: s.rpe_target ?? null,
@@ -188,6 +194,9 @@ async function insertSupabaseWorkoutExercises(
         const isMissingColumn =
           setsError.code === '42703' || setsError.code === 'PGRST204';
         if (!isMissingColumn) throw setsError;
+        if (ex.sets.some((set) => set.target_reps_min != null || set.target_reps_max != null)) {
+          throw new Error('Para salvar metas em faixa, aplique a migração 20261202080000_workout_rep_goals.sql no Supabase e tente novamente.');
+        }
 
         const basePayload = ex.sets.map((s, setIndex) => ({
           workout_exercise_id: weRow.id,
@@ -358,6 +367,8 @@ export async function duplicateWorkout(
       sets: ex.sets.map((s) => ({
         set_type: s.set_type,
         target_reps: s.target_reps,
+        target_reps_min: s.target_reps_min ?? null,
+        target_reps_max: s.target_reps_max ?? null,
         target_weight_kg: s.target_weight_kg,
         rest_seconds: s.rest_seconds,
         rpe_target: s.rpe_target,
@@ -544,6 +555,8 @@ function normalizeSupabaseWorkout(row: any): Workout {
           order_index: s.order_index ?? 0,
           set_type: s.set_type ?? 'work',
           target_reps: Number(s.target_reps ?? 0),
+          target_reps_min: s.target_reps_min != null ? Number(s.target_reps_min) : null,
+          target_reps_max: s.target_reps_max != null ? Number(s.target_reps_max) : null,
           target_weight_kg: Number(s.target_weight_kg ?? 0),
           rest_seconds: Number(s.rest_seconds ?? 90),
           rpe_target: s.rpe_target != null ? Number(s.rpe_target) : null,

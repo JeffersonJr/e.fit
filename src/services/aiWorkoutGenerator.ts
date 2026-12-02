@@ -31,6 +31,8 @@ export interface AiWizardParams {
 export interface AiGeneratedSet {
   set_type: SetType;
   target_reps: number;
+  target_reps_min?: number | null;
+  target_reps_max?: number | null;
   target_weight_kg: number;
   rest_seconds: number;
   rpe_target: number | null;
