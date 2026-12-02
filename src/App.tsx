@@ -17,6 +17,8 @@ import { OnboardingPage } from '@/pages/OnboardingPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { PasswordRecoveryPage } from '@/pages/PasswordRecoveryPage';
+import { FeedbackPage } from '@/pages/FeedbackPage';
+import { AdminDashboardPage } from '@/pages/AdminDashboardPage';
 import { ProgressPage } from '@/pages/ProgressPage';
 import { AboutPage, ContactPage } from '@/pages/SecondaryPages';
 import { WeeklyRoutinePage } from '@/pages/WeeklyRoutinePage';
@@ -54,6 +56,8 @@ export function App() {
             <AuthGate>
               <Routes>
                 <Route path="/reset-password" element={<PasswordRecoveryPage />} />
+                <Route path="/feedback" element={<WithShell><FeedbackPage /></WithShell>} />
+                <Route path="/dashboardefit" element={<WithShell><AdminDashboardPage /></WithShell>} />
                 <Route path="/onboarding" element={<OnboardingEntry />} />
                 <Route path="/" element={<DashboardEntry />} />
                 <Route

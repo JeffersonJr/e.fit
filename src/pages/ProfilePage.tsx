@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useAuth } from '@/hooks/useAuth';
@@ -14,6 +14,7 @@ export function ProfilePage() {
     userId,
     profile,
     isLocalFallback,
+    saveProfileName,
     refreshProfile,
     updateEmail,
     updatePassword,
@@ -34,9 +35,50 @@ export function ProfilePage() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [sexSaving, setSexSaving] = useState(false);
+  const [name, setName] = useState(profile?.name ?? '');
+  const [nameDirty, setNameDirty] = useState(false);
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [nameMessage, setNameMessage] = useState<string | null>(null);
+  const nameSubmitLock = useRef(false);
 
   const currentEmail = supabaseUser?.email ?? profile?.email ?? null;
   const canManageAuth = Boolean(!isLocalFallback && supabaseUser);
+
+  useEffect(() => {
+    if (!nameDirty) setName(profile?.name ?? '');
+  }, [nameDirty, profile?.name]);
+
+  async function handleNameSave(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!userId || nameSubmitLock.current) return;
+    if (!trimmed) {
+      setNameError('Informe seu nome antes de salvar.');
+      setNameMessage(null);
+      return;
+    }
+    if (trimmed.length > 80) {
+      setNameError('O nome deve ter no máximo 80 caracteres.');
+      setNameMessage(null);
+      return;
+    }
+    nameSubmitLock.current = true;
+    setNameBusy(true);
+    setNameError(null);
+    setNameMessage(null);
+    try {
+      await saveProfileName(trimmed);
+      setName(trimmed);
+      setNameDirty(false);
+      setNameMessage('Nome atualizado com sucesso.');
+    } catch (error) {
+      setNameError(friendlyRequestError(error, 'Não foi possível salvar seu nome. Tente novamente.'));
+    } finally {
+      nameSubmitLock.current = false;
+      setNameBusy(false);
+    }
+  }
 
   async function handleSexChange(value: string) {
     if (!userId || sexSaving) return;
@@ -132,6 +174,45 @@ export function ProfilePage() {
           Gerencie seu acesso ao e.fit e suas preferências.
         </p>
       </header>
+
+      <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+        <h2 className="text-sm font-extrabold text-[var(--text-primary)]">Seu nome</h2>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          {profile?.name ? `Nome atual: ${profile.name}` : 'Seu nome ainda não foi informado.'} Ele aparece nas saudações do app.
+        </p>
+        <form onSubmit={(event) => void handleNameSave(event)} className="mt-4 space-y-3">
+          <label htmlFor="profile-name" className="block text-xs font-semibold text-[var(--text-secondary)]">
+            {profile?.name ? 'Alterar nome' : 'Adicionar nome'}
+          </label>
+          <input
+            id="profile-name"
+            type="text"
+            autoComplete="name"
+            required
+            minLength={1}
+            maxLength={80}
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNameDirty(true);
+              setNameError(null);
+              setNameMessage(null);
+            }}
+            placeholder="Como gostaria de ser chamado?"
+            disabled={nameBusy}
+            className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)] disabled:opacity-60"
+          />
+          {nameError && <p role="alert" className="text-xs text-red-500">{nameError}</p>}
+          {nameMessage && <p role="status" className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">{nameMessage}</p>}
+          <button
+            type="submit"
+            disabled={nameBusy || !name.trim() || name.trim().length > 80 || name.trim() === (profile?.name ?? '').trim()}
+            className="touch-target efit-gradient rounded-xl px-4 text-xs font-bold text-zinc-950 disabled:opacity-50"
+          >
+            {nameBusy ? 'Salvando nome...' : profile?.name ? 'Salvar nome' : 'Adicionar nome'}
+          </button>
+        </form>
+      </section>
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <div className="flex items-start gap-3">

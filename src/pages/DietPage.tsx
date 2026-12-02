@@ -22,6 +22,7 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { recordAppActivity } from '@/services/activityService';
 import {
   getActiveDiet,
   saveDiet,
@@ -1441,6 +1442,7 @@ export function DietPage() {
                               step="0.1"
                               inputMode="decimal"
                               value={inventoryInput || ''}
+                              onBlur={() => { if (userId) void recordAppActivity('shopping', userId, '/diet').catch(() => undefined); }}
                               onChange={(e) =>
                                 updateInventory(
                                   item.key,

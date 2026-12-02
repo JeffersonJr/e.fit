@@ -131,6 +131,33 @@ export async function updateProfileSex(
   if (!data) throw new Error('Perfil não encontrado ou sem permissão para atualizar.');
 }
 
+export async function updateProfileName(userId: string, rawName: string): Promise<Profile> {
+  const name = rawName.trim();
+  if (!name || name.length > 80) {
+    throw new Error('Informe um nome com até 80 caracteres.');
+  }
+
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    const updated: Profile = {
+      ...store.profile,
+      name,
+      updated_at: new Date().toISOString(),
+    };
+    writeLocalUserData(userId, { ...store, profile: updated });
+    return updated;
+  }
+
+  await assertCurrentSupabaseUser(userId);
+  const { data, error } = await supabase
+    .from('profiles')
+    .upsert({ id: userId, name }, { onConflict: 'id' })
+    .select('*')
+    .single();
+  if (error) throwProfileRequestError(error);
+  return data as Profile;
+}
+
 export async function syncOnboardingCompletion(
   userId: string,
   level: TrainingLevel | null

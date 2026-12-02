@@ -10,12 +10,14 @@ import {
 } from 'react';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { friendlyRequestError } from '@/lib/requestErrors';
+import { recordAppActivity } from '@/services/activityService';
 import { getOrCreateLocalUserId } from '@/services/localStore';
 import {
   getProfile,
   isOnboardingMarkedLocally,
   markOnboardingLocally,
   syncOnboardingCompletion,
+  updateProfileName,
 } from '@/services/profileService';
 import type { Profile } from '@/types';
 
@@ -28,6 +30,7 @@ interface AuthContextValue {
   isLocalFallback: boolean;
   onboardingDone: boolean;
   refreshProfile: () => Promise<void>;
+  saveProfileName: (name: string) => Promise<void>;
   retryAuth: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, name?: string) => Promise<void>;
@@ -112,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           currentUser.id,
           currentUser.user_metadata?.efit_onboarding_required === true
         );
+        void recordAppActivity('access', currentUser.id, window.location.pathname).catch(() => undefined);
       } else {
         profileRequest.current += 1;
         setProfile(null);
@@ -161,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             );
           })
           .finally(() => setLoading(false));
+        void recordAppActivity('access', currentUser.id, window.location.pathname).catch(() => undefined);
       }, 0);
     });
 
@@ -181,6 +186,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
   }, [loadProfileForUser, userId]);
+
+  const saveProfileName = useCallback(async (name: string) => {
+    if (!userId) throw new Error('Entre na sua conta para atualizar o nome.');
+    const previous = profile;
+    const optimistic: Profile = {
+      ...(previous ?? {
+        id: userId,
+        name: null,
+        email: supabaseUser?.email ?? null,
+        avatar_url: null,
+        goal: null,
+        level: null,
+        sex: null,
+        age_years: null,
+        height_cm: null,
+        weight_kg: null,
+        activity_level: null,
+        equipment: [],
+        notification_preferences: { workout_reminders: false, rest_timer_sound: true },
+        onboarding_done: false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }),
+      name: name.trim(),
+      updated_at: new Date().toISOString(),
+    };
+    setProfile(optimistic);
+    try {
+      const saved = await updateProfileName(userId, name);
+      setProfile(saved);
+    } catch (error) {
+      setProfile(previous);
+      throw error;
+    }
+  }, [profile, supabaseUser?.email, userId]);
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     if (!supabase) return;
@@ -267,6 +307,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLocalFallback: !isSupabaseConfigured,
         onboardingDone,
         refreshProfile,
+        saveProfileName,
         retryAuth: initializeAuth,
         signInWithEmail,
         signUpWithEmail,

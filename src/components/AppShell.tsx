@@ -5,6 +5,7 @@ import {
   Home,
   Info,
   Mail,
+  MessageSquareText,
   PlusCircle,
   Ruler,
   UserRound,
@@ -12,7 +13,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -32,10 +33,12 @@ const SECONDARY_NAV = [
   { to: '/body-metrics', label: 'Métricas Corporais', icon: Ruler },
   { to: '/about', label: 'Sobre', icon: Info },
   { to: '/contact', label: 'Contato', icon: Mail },
+  { to: '/feedback', label: 'Feedback', icon: MessageSquareText },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { supabaseUser, isLocalFallback } = useAuth();
+  const location = useLocation();
 
   return (
     <div className="min-h-dvh bg-[var(--bg-primary)] text-[var(--text-primary)]">
@@ -82,6 +85,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <NavLink
                     key={item.to}
                     to={item.to}
+                    state={{ sourceRoute: location.pathname }}
                     className={({ isActive }) =>
                       `touch-target flex items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors ${
                         isActive
@@ -118,6 +122,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
         <div className="flex items-center gap-2">
           <Link
+            to="/feedback"
+            state={{ sourceRoute: location.pathname }}
+            aria-label="Enviar feedback"
+            title="Feedback"
+            className="touch-target flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-semibold text-[var(--text-secondary)] hover:text-emerald-500"
+          >
+            <MessageSquareText className="h-4 w-4" aria-hidden="true" /><span>Feedback</span>
+          </Link>
+          <Link
             to="/profile"
             aria-label="Abrir perfil e configurações da conta"
             title="Perfil e conta"
@@ -148,6 +161,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
               <Link to="/contact" className="hover:text-[var(--text-primary)]">
                 Contato
+              </Link>
+              <Link to="/feedback" state={{ sourceRoute: location.pathname }} className="hover:text-[var(--text-primary)]">
+                Feedback
               </Link>
               <Link to="/profile" className="hover:text-[var(--text-primary)]">
                 Perfil
