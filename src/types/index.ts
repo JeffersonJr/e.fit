@@ -179,6 +179,7 @@ export interface DietMeal {
   time: string;
   icon: string;
   notes: string | null;
+  training_days_only?: boolean;
   order_index: number;
   ingredients: MealIngredient[];
   created_at?: string;

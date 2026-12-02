@@ -36,7 +36,9 @@ import {
   saveShoppingInventoryAmount,
 } from '@/services/localStore';
 import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
+import { estimateRawConversion } from '@/data/cookingYield';
 import { getShoppingChecklistErrorMessage, loadShoppingChecklist, saveShoppingChecklist, type ShoppingChecklistInput } from '@/services/shoppingService';
+import { getWeeklyRoutine } from '@/services/routineService';
 import type { Diet, IngredientUnit } from '@/types';
 import type { NutritionFood } from '@/data/nutritionLibrary';
 
@@ -66,6 +68,7 @@ interface EditableMeal {
   time: string;
   icon: string;
   notes: string;
+  trainingDaysOnly: boolean;
   ingredients: EditableIngredient[];
 }
 
@@ -225,6 +228,7 @@ function createDefaultMeal(): EditableMeal {
     time: '12:00',
     icon: 'utensils',
     notes: '',
+    trainingDaysOnly: false,
     ingredients: [createDefaultIngredient()],
   };
 }
@@ -245,6 +249,7 @@ export function DietPage() {
   // Lista de compras
   const [shoppingOpen, setShoppingOpen] = useState(false);
   const [shoppingPeriod, setShoppingPeriod] = useState<ShoppingPeriod>(7);
+  const [trainingDaysPerWeek, setTrainingDaysPerWeek] = useState(0);
   const [shoppingInventory, setShoppingInventory] = useState<
     Record<string, number>
   >({});
@@ -254,6 +259,7 @@ export function DietPage() {
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [purchaseUnits, setPurchaseUnits] = useState<Record<string, string>>({});
+  const [rawConversionFactors, setRawConversionFactors] = useState<Record<string, number>>({});
   const [packagePlans, setPackagePlans] = useState<Record<string, { unitsPerPackage: number; packageCount: number | null }>>({});
   const [savingChecklist, setSavingChecklist] = useState(false);
 
@@ -335,7 +341,11 @@ export function DietPage() {
     setInventoryLoading(true);
     setInventoryError(null);
     try {
-      const saved = await loadShoppingChecklist(userId);
+      const [saved, routine] = await Promise.all([
+        loadShoppingChecklist(userId),
+        getWeeklyRoutine(userId),
+      ]);
+      setTrainingDaysPerWeek(new Set(routine.filter((entry) => entry.routine_type === 'workout').map((entry) => entry.weekday)).size);
       if (saved.items.length > 0) setShoppingPeriod(saved.period_days);
       const savedPlans: Record<string, { unitsPerPackage: number; packageCount: number | null }> = {};
       const savedUnits: Record<string, string> = {};
@@ -349,6 +359,10 @@ export function DietPage() {
       }
       setPackagePlans((current) => ({ ...current, ...savedPlans }));
       setPurchaseUnits((current) => ({ ...current, ...savedUnits }));
+      setRawConversionFactors((current) => ({
+        ...current,
+        ...Object.fromEntries(saved.items.flatMap((item) => item.raw_conversion_factor != null ? [[item.item_key, item.raw_conversion_factor]] : [])),
+      }));
     } catch (err) {
       setInventoryError(err instanceof Error ? err.message : 'Não foi possível carregar as embalagens salvas.');
     } finally {
@@ -433,7 +447,7 @@ export function DietPage() {
   const shoppingItems = useMemo(() => {
     const map = new Map<
       string,
-      { name: string; quantity: number; unit: IngredientUnit; category: string }
+      { key: string; legacyInventoryKeys: string[]; name: string; dietNames: string[]; quantity: number; trainingQuantity: number; unit: IngredientUnit; category: string; cookingConversion: ReturnType<typeof estimateRawConversion> }
     >();
 
     for (const group of mealGroups) {
@@ -453,16 +467,26 @@ export function DietPage() {
           ing.variants.find((v) => v.id === chosenId) ?? ing.variants[0];
         if (!active || !active.name.trim()) continue;
 
-        const key = shoppingItemKey(active.name, active.unit);
+        const cookingConversion = estimateRawConversion(active.name, active.unit);
+        const dietKey = shoppingItemKey(active.name, active.unit);
+        const key = shoppingItemKey(cookingConversion?.rawName ?? active.name, active.unit);
         const existing = map.get(key);
         if (existing) {
-          existing.quantity += Number(active.quantity || 0);
+          if (!existing.legacyInventoryKeys.includes(dietKey)) existing.legacyInventoryKeys.push(dietKey);
+          if (!existing.dietNames.includes(active.name.trim())) existing.dietNames.push(active.name.trim());
+          if (meal.training_days_only) existing.trainingQuantity += Number(active.quantity || 0);
+          else existing.quantity += Number(active.quantity || 0);
         } else {
           map.set(key, {
-            name: active.name.trim(),
-            quantity: Number(active.quantity || 0),
+            key,
+            name: cookingConversion?.rawName ?? active.name.trim(),
+            dietNames: [active.name.trim()],
+            legacyInventoryKeys: [dietKey],
+            quantity: meal.training_days_only ? 0 : Number(active.quantity || 0),
+            trainingQuantity: meal.training_days_only ? Number(active.quantity || 0) : 0,
             unit: active.unit,
             category: ing.category,
+            cookingConversion,
           });
         }
       }
@@ -474,9 +498,18 @@ export function DietPage() {
   const shoppingPlan = useMemo(
     () =>
       shoppingItems.map((item) => {
-        const key = shoppingItemKey(item.name, item.unit);
-        const required = item.quantity * shoppingPeriod;
-        const owned = Math.max(0, Number(shoppingInventory[key]) || 0);
+        const key = item.key;
+        const plannedTrainingDays = trainingDaysPerWeek * shoppingPeriod / 7;
+        const dietRequired = item.quantity * shoppingPeriod + item.trainingQuantity * plannedTrainingDays;
+        const defaultFactor = item.cookingConversion?.rawPerCooked ?? 1;
+        const conversionFactor = item.cookingConversion
+          ? Math.max(0.1, Number(rawConversionFactors[key] ?? defaultFactor) || defaultFactor)
+          : 1;
+        const required = dietRequired * conversionFactor;
+        const legacyOwned = item.legacyInventoryKeys
+          .map((legacyKey) => Number(shoppingInventory[legacyKey]) || 0)
+          .find((quantity) => quantity > 0) ?? 0;
+        const owned = Math.max(0, Number(shoppingInventory[key] ?? legacyOwned) || 0);
         const remaining = Math.max(0, required - owned);
         const packageReference = getPackageReference(item.name, item.unit);
         const savedPackagePlan = packagePlans[key];
@@ -500,6 +533,8 @@ export function DietPage() {
           ...item,
           key,
           required,
+          dietRequired,
+          conversionFactor,
           owned,
           remaining,
           packageReference,
@@ -513,7 +548,7 @@ export function DietPage() {
           purchaseAmount,
         };
       }),
-    [shoppingItems, shoppingPeriod, shoppingInventory, purchaseUnits, packagePlans]
+    [shoppingItems, shoppingPeriod, shoppingInventory, purchaseUnits, packagePlans, trainingDaysPerWeek, rawConversionFactors]
   );
 
   function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
@@ -529,6 +564,7 @@ export function DietPage() {
           time: m.time,
           icon: m.icon,
           notes: m.notes ?? '',
+          trainingDaysOnly: Boolean(m.training_days_only),
           ingredients: m.ingredients.map((ing) => ({
             localId: ing.id || createId(),
             category: ing.category.replace(/\s*·\s*Fonte:.*$/i, ''),
@@ -570,8 +606,13 @@ export function DietPage() {
   function duplicateMeal(idx: number) {
     const target = editMeals[idx];
     if (!target) return;
-    const optionMatch = target.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
+    const optionMatch = target.name.match(/^(.*?)\s*-\s*Opção\s+([a-z]|\d+)$/i);
     const baseName = optionMatch?.[1]?.trim() || target.name.trim();
+    const alphaOptions = editMeals.flatMap((meal) => {
+      const match = meal.name.match(/^(.*?)\s*-\s*Opção\s+([a-z])$/i);
+      return match?.[1]?.trim().toLowerCase() === baseName.toLowerCase() ? [match[2].toUpperCase().charCodeAt(0) - 64] : [];
+    });
+    const useAlphaOptions = Boolean(optionMatch && /^[a-z]$/i.test(optionMatch[2]) && alphaOptions.length > 0);
     const highestOption = editMeals.reduce((highest, meal) => {
       const match = meal.name.match(/^(.*?)\s*-\s*Opção\s+(\d+)$/i);
       return match?.[1]?.trim().toLowerCase() === baseName.toLowerCase()
@@ -581,7 +622,9 @@ export function DietPage() {
     const copy: EditableMeal = {
       ...target,
       localId: createId(),
-      name: `${baseName} - Opção ${highestOption + 1}`,
+      name: useAlphaOptions
+        ? `${baseName} - Opção ${String.fromCharCode(64 + Math.max(...alphaOptions) + 1)}`
+        : `${baseName} - Opção ${highestOption + 1}`,
       ingredients: target.ingredients.map((ingredient) => ({
         ...ingredient,
         localId: createId(),
@@ -765,6 +808,7 @@ export function DietPage() {
       time: m.time || '08:00',
       icon: m.icon || 'utensils',
       notes: m.notes.trim() || null,
+      training_days_only: m.trainingDaysOnly,
       ingredients: m.ingredients.map((ing) => ({
         category: `${ing.category.trim() || 'Outros'}${separateCarbohydrates && ing.carbohydrateSource?.trim() ? ` · Fonte: ${ing.carbohydrateSource.trim()}` : ing.carbohydrateSource?.trim() ? ` · Fonte: ${ing.carbohydrateSource.trim()}` : ''}`,
         variants: ing.variants
@@ -819,8 +863,8 @@ export function DietPage() {
       .map((item) => {
         const option = item.purchaseOption;
         return item.packageMode
-          ? `- ${item.name}: ${item.packageCount} ${option?.unit ?? 'pacotes'} × ${item.unitsPerPackage} ${item.unitLabel}/pacote = ${item.totalPackageUnits} ${item.unit}`
-          : `- ${item.name}: ${formatShoppingAmount(item.purchaseAmount)} ${option?.unit ?? item.unit} a comprar (exato: ${formatShoppingAmount(item.remaining)} ${item.unit})`;
+          ? `- ${item.name}${item.cookingConversion ? ' (cru estimado)' : ''}: ${item.packageCount} ${option?.unit ?? 'pacotes'} × ${item.unitsPerPackage} ${item.unitLabel}/pacote = ${item.totalPackageUnits} ${item.unit}`
+          : `- ${item.name}${item.cookingConversion ? ' (cru estimado)' : ''}: ${formatShoppingAmount(item.purchaseAmount)} ${option?.unit ?? item.unit} a comprar (exato: ${formatShoppingAmount(item.remaining)} ${item.unit})`;
       })
       .join('\n');
     try {
@@ -873,6 +917,12 @@ export function DietPage() {
     }));
   }
 
+  function updateRawConversionFactor(itemKey: string, rawValue: string) {
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 3) return;
+    setRawConversionFactors((current) => ({ ...current, [itemKey]: parsed }));
+  }
+
   async function handleOpenMarketChecklist() {
     if (!userId || savingChecklist) return;
     const items: ShoppingChecklistInput[] = shoppingPlan
@@ -882,6 +932,12 @@ export function DietPage() {
         name: item.name,
         purchase_quantity: item.purchaseAmount,
         purchase_unit: item.purchaseOption?.unit ?? item.unit,
+        ...(item.cookingConversion ? {
+          diet_quantity: item.dietRequired,
+          raw_conversion_factor: item.conversionFactor,
+          diet_unit: item.unit,
+          conversion_note: `${item.dietNames.join(' / ')} · ${item.cookingConversion.cookedYield}`,
+        } : {}),
         ...(item.packageMode ? {
           package_count: item.packageCount,
           units_per_package: item.unitsPerPackage,
@@ -1002,7 +1058,7 @@ export function DietPage() {
               Refeições ({editMeals.length})
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Dica: use &ldquo;Nome - Opção 1&rdquo; e &ldquo;Nome - Opção 2&rdquo;
+              Dica: use &ldquo;Nome - Opção A/B&rdquo; ou &ldquo;Nome - Opção 1/2&rdquo; para alternativas
               para agrupar opções no mesmo card.
             </p>
           </div>
@@ -1103,6 +1159,7 @@ export function DietPage() {
                     placeholder="Ex: Almoço - Opção 1"
                     className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm font-bold"
                   />
+                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--text-muted)]">Alternativas compartilham o mesmo horário e podem usar o sufixo “- Opção A/B” ou “- Opção 1/2”.</p>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
@@ -1160,6 +1217,17 @@ export function DietPage() {
                   className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs"
                 />
               </div>
+
+              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={meal.trainingDaysOnly}
+                  onChange={(event) => updateMeal(meal.localId, { trainingDaysOnly: event.target.checked })}
+                  className="h-4 w-4 accent-emerald-500"
+                />
+                Apenas em dias de treino
+                <span className="ml-auto text-[10px] font-normal text-[var(--text-muted)]">calculado pela Rotina Semanal</span>
+              </label>
 
               {/* Categorias / ingredientes */}
               <div className="space-y-3">
@@ -1523,8 +1591,19 @@ export function DietPage() {
             </div>
 
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Quantidades calculadas a partir das refeições e opções selecionadas.
+              Considera apenas uma alternativa por refeição: a opção selecionada na tela da dieta.
             </p>
+
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5">
+              <p className="min-w-0 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                {trainingDaysPerWeek > 0
+                  ? `Refeições “apenas em dias de treino” usam ${trainingDaysPerWeek} ${trainingDaysPerWeek === 1 ? 'dia' : 'dias'} de treino por semana da sua rotina.`
+                  : 'Sua rotina semanal não tem dias de treino configurados; refeições exclusivas de treino não serão somadas.'}
+              </p>
+              <button type="button" onClick={() => navigate('/weekly-routine')} className="touch-target shrink-0 rounded-lg px-2 text-[11px] font-bold text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400">
+                Ajustar rotina
+              </button>
+            </div>
 
             <div
               className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[var(--bg-elevated)] p-1"
@@ -1586,28 +1665,45 @@ export function DietPage() {
                       key={item.key}
                       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-                            {item.name}
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-xs font-bold text-[var(--text-primary)]">
+                            {item.name}{item.cookingConversion ? ' · cru estimado' : ''}
                           </p>
                           <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                             Necessário: {item.required.toLocaleString('pt-BR')} {item.unit}
                             {item.category ? ` · ${item.category}` : ''}
                           </p>
-                          <label className="mt-2 block text-[10px] font-semibold text-[var(--text-secondary)]">
+                          {item.cookingConversion && (
+                            <div className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5">
+                              <p className="text-[10px] leading-relaxed text-[var(--text-secondary)]">
+                                Dieta: {formatShoppingAmount(item.dietRequired)} {item.unit} de {item.dietNames.join(' / ')}. Compra estimada: {formatShoppingAmount(item.required)} {item.unit} cru ({item.cookingConversion.cookedYield}).
+                              </p>
+                              <label className="mt-2 flex max-w-[16rem] items-center gap-2 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                Fator cru/cozido
+                                <input type="number" min="0.1" max="3" step="0.01" inputMode="decimal" aria-label={`Fator cru sobre cozido de ${item.name}`} value={item.conversionFactor.toFixed(2)} onChange={(event) => updateRawConversionFactor(item.key, event.target.value)} className="h-9 w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-bold text-[var(--text-primary)]" />
+                              </label>
+                              <p className="mt-1 text-[9px] leading-relaxed text-[var(--text-muted)]">Estimativa culinária. Ajuste conforme seu rendimento; será salva ao gerar o checklist.</p>
+                            </div>
+                          )}
+                          {item.trainingQuantity > 0 && (
+                            <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--text-muted)]">
+                              Inclui {formatShoppingAmount(item.quantity)} {item.unit}/dia nas demais refeições + {formatShoppingAmount(item.trainingQuantity)} {item.unit}/dia de treino × {trainingDaysPerWeek} dias/semana.
+                            </p>
+                          )}
+                          <label className="mt-2 block max-w-full text-[10px] font-semibold text-[var(--text-secondary)]">
                             Comprar em
                             <select
                               aria-label={`Forma de compra de ${item.name}`}
                               value={item.purchaseOption?.id ?? item.unit}
                               onChange={(event) => setPurchaseUnits((current) => ({ ...current, [item.key]: event.target.value }))}
-                              className="mt-1 h-8 w-full max-w-[min(52vw,14rem)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 pr-7 text-xs text-[var(--text-primary)]"
+                              className="mt-1 h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 pr-8 text-xs text-[var(--text-primary)] sm:max-w-[min(52vw,18rem)]"
                             >
                               {item.purchaseOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                             </select>
                           </label>
                           {item.packageMode && (
-                            <div className="mt-2 grid max-w-[min(72vw,19rem)] grid-cols-2 gap-2">
+                            <div className="mt-2 grid max-w-full grid-cols-2 gap-2 sm:max-w-[min(72vw,25rem)]">
                               <label className="text-[10px] font-semibold text-[var(--text-secondary)]">
                                 Pacotes
                                 <input type="number" min="0" step="1" inputMode="numeric" value={item.packageCount} onChange={(event) => updatePackageCount(item.key, event.target.value, item.unitsPerPackage)} className="mt-1 h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-bold text-[var(--text-primary)]" />
@@ -1624,7 +1720,7 @@ export function DietPage() {
                             </div>
                           )}
                         </div>
-                        <label className="shrink-0 text-[10px] font-semibold text-[var(--text-secondary)]">
+                        <label className="w-full text-[10px] font-semibold text-[var(--text-secondary)] sm:w-auto sm:min-w-[9rem] sm:max-w-[11rem] sm:shrink-0">
                           Já tenho
                           {(packageReference || item.unit === 'un') && (
                             <select
@@ -1636,13 +1732,13 @@ export function DietPage() {
                                   [item.key]: e.target.value as 'quantity' | 'package',
                                 }))
                               }
-                              className="mt-1 h-7 w-full max-w-[min(44vw,10rem)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 pr-6 text-[10px] text-[var(--text-primary)]"
+                              className="mt-1 h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 pr-7 text-[10px] text-[var(--text-primary)]"
                             >
                               <option value="quantity">Em {item.unit}</option>
                               <option value="package">Em {item.unit === 'un' ? packageReference?.label ?? 'pacotes' : packageReference?.label ?? 'pacotes'} ({inventoryPackageSize} {item.unit === 'un' ? item.unitLabel : item.unit}/embalagem)</option>
                             </select>
                           )}
-                          <span className="mt-1 flex items-center gap-1">
+                          <span className="mt-1 flex min-w-0 items-center gap-1.5">
                             <input
                               type="number"
                               min="0"
@@ -1659,7 +1755,7 @@ export function DietPage() {
                               }
                               placeholder="0"
                               aria-label={`Quanto de ${item.name} já tenho em casa?`}
-                              className="h-9 w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
+                              className="h-10 w-28 max-w-[65%] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
                             />
                             <span>
                               {isPackageMode ? packageReference?.label ?? 'pacote(s)' : item.unit}

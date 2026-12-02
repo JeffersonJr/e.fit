@@ -286,6 +286,7 @@ create table if not exists public.diet_meals (
   time text not null default '08:00',
   icon text not null default 'coffee',
   notes text,
+  training_days_only boolean not null default false,
   order_index integer not null default 0,
   created_at timestamptz not null default timezone('utc', now())
 );

@@ -30,6 +30,7 @@ export interface SaveDietMealInput {
   time: string;
   icon: string;
   notes: string | null;
+  training_days_only?: boolean;
   ingredients: SaveDietIngredientInput[];
 }
 
@@ -120,6 +121,7 @@ export async function saveDiet(
         time: m.time,
         icon: m.icon,
         notes: m.notes,
+        training_days_only: Boolean(m.training_days_only),
         order_index: mIndex,
         ingredients,
         created_at: now,
@@ -192,6 +194,7 @@ export async function saveDiet(
         time: meal.time,
         icon: meal.icon,
         notes: meal.notes,
+        training_days_only: Boolean(meal.training_days_only),
         order_index: mIndex,
       })
       .select('*')
@@ -300,6 +303,7 @@ function normalizeSupabaseDiet(row: any): Diet {
         time: m.time,
         icon: m.icon,
         notes: m.notes ?? null,
+        training_days_only: Boolean(m.training_days_only),
         order_index: m.order_index ?? 0,
         ingredients,
         created_at: m.created_at,

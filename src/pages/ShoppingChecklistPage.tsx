@@ -112,7 +112,12 @@ export function ShoppingChecklistPage() {
                   <Check className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={`block break-words text-sm font-bold ${item.checked ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}>{item.name}</span>
+                  <span className={`block break-words text-sm font-bold ${item.checked ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}>{item.name}{item.raw_conversion_factor != null ? ' · cru estimado' : ''}</span>
+                  {item.diet_quantity != null && item.raw_conversion_factor != null && (
+                    <span className="mt-1 block text-xs leading-relaxed text-[var(--text-muted)]">
+                      Dieta: {item.diet_quantity.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} {item.diet_unit ?? 'g'} × fator {item.raw_conversion_factor.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} = ~{(item.diet_quantity * item.raw_conversion_factor).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} {item.diet_unit ?? 'g'} cru · {item.conversion_note}
+                    </span>
+                  )}
                   {item.package_count != null && item.units_per_package != null ? (
                     <>
                       <span className="mt-0.5 block text-sm font-extrabold text-emerald-700 dark:text-emerald-300">{item.package_count} {pluralizePackage(item.purchase_unit, item.package_count)}</span>

@@ -30,7 +30,7 @@ export function getShoppingChecklistErrorMessage(error: unknown): string {
   if (supabaseError?.code === '42501') {
     return 'Sua sessão expirou ou não tem permissão para salvar este checklist. Entre novamente e tente de novo.';
   }
-  return error instanceof Error && error.message.startsWith('Revise a quantidade')
+  return error instanceof Error && (error.message.startsWith('Revise a quantidade') || error.message.startsWith('Revise o fator') || error.message.startsWith('Aplique a migration'))
     ? error.message
     : 'Não foi possível salvar o checklist do mercado. Verifique sua conexão e tente novamente.';
 }
@@ -43,6 +43,10 @@ export interface ShoppingChecklistInput {
   package_count?: number | null;
   units_per_package?: number | null;
   unit_label?: string | null;
+  diet_quantity?: number | null;
+  raw_conversion_factor?: number | null;
+  diet_unit?: string | null;
+  conversion_note?: string | null;
 }
 
 type ShoppingChecklistDbRow = Omit<ShoppingChecklistItem, 'purchase_quantity'> & {
@@ -54,26 +58,36 @@ export async function loadShoppingChecklist(userId: string): Promise<LocalShoppi
 
   const initialResult = await supabase
     .from('shopping_checklist_items')
-    .select('id, item_key, name, purchase_quantity, purchase_unit, package_count, units_per_package, unit_label, period_days, checked')
+    .select('id, item_key, name, purchase_quantity, purchase_unit, package_count, units_per_package, unit_label, diet_quantity, raw_conversion_factor, diet_unit, conversion_note, period_days, checked')
     .eq('user_id', userId)
     .order('name', { ascending: true });
   let data: ShoppingChecklistDbRow[] = (initialResult.data ?? []) as ShoppingChecklistDbRow[];
   let error = initialResult.error;
   let hasPackageColumns = true;
+  let hasConversionColumns = true;
   if (error && isMissingPackageColumns(error)) {
-    hasPackageColumns = false;
-    const legacyResult = await supabase
+    const packageResult = await supabase
       .from('shopping_checklist_items')
-      .select('id, item_key, name, purchase_quantity, purchase_unit, period_days, checked')
+      .select('id, item_key, name, purchase_quantity, purchase_unit, package_count, units_per_package, unit_label, period_days, checked')
       .eq('user_id', userId)
       .order('name', { ascending: true });
-    data = (legacyResult.data ?? []).map((item) => ({
-      ...item,
-      package_count: null,
-      units_per_package: null,
-      unit_label: null,
-    })) as ShoppingChecklistDbRow[];
-    error = legacyResult.error;
+    if (!packageResult.error) {
+      data = (packageResult.data ?? []).map((item) => ({ ...item, diet_quantity: null, raw_conversion_factor: null, diet_unit: null, conversion_note: null })) as ShoppingChecklistDbRow[];
+      error = null;
+      hasConversionColumns = false;
+    } else if (isMissingPackageColumns(packageResult.error)) {
+      const legacyResult = await supabase
+        .from('shopping_checklist_items')
+        .select('id, item_key, name, purchase_quantity, purchase_unit, period_days, checked')
+        .eq('user_id', userId)
+        .order('name', { ascending: true });
+      data = (legacyResult.data ?? []).map((item) => ({ ...item, package_count: null, units_per_package: null, unit_label: null, diet_quantity: null, raw_conversion_factor: null, diet_unit: null, conversion_note: null })) as ShoppingChecklistDbRow[];
+      error = legacyResult.error;
+      hasPackageColumns = false;
+      hasConversionColumns = false;
+    } else {
+      error = packageResult.error;
+    }
   }
   if (error) throw error;
 
@@ -83,6 +97,10 @@ export async function loadShoppingChecklist(userId: string): Promise<LocalShoppi
     package_count: !hasPackageColumns || item.package_count == null ? null : Number(item.package_count),
     units_per_package: !hasPackageColumns || item.units_per_package == null ? null : Number(item.units_per_package),
     unit_label: hasPackageColumns ? item.unit_label ?? null : null,
+    diet_quantity: hasConversionColumns && item.diet_quantity != null ? Number(item.diet_quantity) : null,
+    raw_conversion_factor: hasConversionColumns && item.raw_conversion_factor != null ? Number(item.raw_conversion_factor) : null,
+    diet_unit: hasConversionColumns ? item.diet_unit ?? null : null,
+    conversion_note: hasConversionColumns ? item.conversion_note ?? null : null,
     period_days: Number(item.period_days) === 30 ? 30 as const : 7 as const,
     checked: Boolean(item.checked),
   }));
@@ -105,6 +123,13 @@ export async function saveShoppingChecklist(
   });
   if (invalidPackage) throw new Error(`Revise a quantidade e o conteúdo da embalagem de ${invalidPackage.name}.`);
 
+  const invalidConversion = inputs.find((item) => item.raw_conversion_factor != null && (
+    !Number.isFinite(item.raw_conversion_factor) || item.raw_conversion_factor <= 0
+    || !Number.isFinite(item.diet_quantity) || (item.diet_quantity ?? -1) < 0
+    || !item.diet_unit?.trim() || !item.conversion_note?.trim()
+  ));
+  if (invalidConversion) throw new Error(`Revise o fator de conversão de ${invalidConversion.name}.`);
+
   if (supabase && inputs.some((item) => item.package_count != null)) {
     const { error: packageSchemaError } = await supabase
       .from('shopping_checklist_items')
@@ -116,6 +141,17 @@ export async function saveShoppingChecklist(
     if (packageSchemaError) throw packageSchemaError;
   }
 
+  if (supabase && inputs.some((item) => item.raw_conversion_factor != null)) {
+    const { error: conversionSchemaError } = await supabase
+      .from('shopping_checklist_items')
+      .select('raw_conversion_factor')
+      .limit(1);
+    if (conversionSchemaError && isMissingPackageColumns(conversionSchemaError)) {
+      throw new Error('Aplique a migration 20261202130000_shopping_cooking_conversion.sql no Supabase para salvar a referência do peso cru.');
+    }
+    if (conversionSchemaError) throw conversionSchemaError;
+  }
+
   const sanitized = inputs.map((item) => ({
     item_key: item.item_key,
     name: item.name.trim(),
@@ -125,6 +161,12 @@ export async function saveShoppingChecklist(
       package_count: item.package_count,
       units_per_package: item.units_per_package,
       unit_label: item.unit_label.trim(),
+    } : {}),
+    ...(item.raw_conversion_factor != null ? {
+      diet_quantity: item.diet_quantity,
+      raw_conversion_factor: item.raw_conversion_factor,
+      diet_unit: item.diet_unit?.trim(),
+      conversion_note: item.conversion_note?.trim(),
     } : {}),
   }));
 

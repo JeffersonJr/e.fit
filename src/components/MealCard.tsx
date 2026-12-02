@@ -39,15 +39,17 @@ export interface MealGroup {
   options: MealOptionItem[];
 }
 
-const OPTION_PATTERN = /^(.+?)\s*-\s*Opção\s+(\d+)$/i;
+const OPTION_PATTERN = /^(.+?)\s*-\s*Opção\s+([a-z]|\d+)$/i;
 
 function formatOptionLabel(optionNumber: string): string {
-  return `Opção ${optionNumber}`;
+  return `Opção ${/^\d+$/.test(optionNumber) ? optionNumber : optionNumber.toLocaleUpperCase('pt-BR')}`;
 }
 
 function optionRank(label: string): number {
   const match = label.match(/(\d+)/);
-  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+  if (match) return Number(match[1]);
+  const letter = label.match(/([A-Z])$/i)?.[1]?.toLocaleUpperCase('pt-BR');
+  return letter ? letter.charCodeAt(0) - 64 : Number.MAX_SAFE_INTEGER;
 }
 
 /**

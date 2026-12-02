@@ -27,6 +27,10 @@ export interface ShoppingChecklistItem {
   package_count?: number | null;
   units_per_package?: number | null;
   unit_label?: string | null;
+  diet_quantity?: number | null;
+  raw_conversion_factor?: number | null;
+  diet_unit?: string | null;
+  conversion_note?: string | null;
   period_days: 7 | 30;
   checked: boolean;
 }
