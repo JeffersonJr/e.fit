@@ -237,28 +237,36 @@ export function WorkoutsPage() {
       </div>
 
       {/* Filtros por grupo muscular */}
-      <div
-        role="region"
-        aria-label="Filtrar por grupo muscular"
-        className="horizontal-chip-list -mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2"
-      >
-        {muscleFilters.map((muscle) => {
-          const active = selectedMuscle === muscle;
-          return (
-            <button
-              key={muscle}
-              type="button"
-              onClick={() => setSelectedMuscle(muscle)}
-              className={`touch-target inline-flex snap-start items-center whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs leading-4 font-semibold transition-colors ${
-                active
-                  ? 'efit-gradient border-transparent text-zinc-950'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {muscle}
-            </button>
-          );
-        })}
+      <div className="relative -mx-4 sm:-mx-1">
+        <div
+          role="region"
+          aria-label="Filtros por grupo muscular. Deslize horizontalmente para ver todos os grupos."
+          tabIndex={0}
+          className="horizontal-chip-list flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-2 sm:px-1"
+        >
+          {muscleFilters.map((muscle) => {
+            const active = selectedMuscle === muscle;
+            return (
+              <button
+                key={muscle}
+                type="button"
+                onClick={() => setSelectedMuscle(muscle)}
+                className={`touch-target inline-flex min-h-11 shrink-0 snap-start items-center justify-center whitespace-nowrap rounded-xl border px-4 py-2 text-sm leading-5 font-semibold transition-colors ${
+                  active
+                    ? 'efit-gradient border-transparent text-zinc-950'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {muscle}
+              </button>
+            );
+          })}
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--bg-primary)] to-transparent sm:hidden"
+        />
+        <span className="sr-only sm:hidden">Deslize para ver mais grupos musculares.</span>
       </div>
 
       <div className="flex items-center justify-between gap-3">
