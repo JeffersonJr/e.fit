@@ -226,8 +226,8 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
       {/* Campos de progressão: RPE, RIR, Tempo sob tensão e observação */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-            RPE (1–10)
+          <label title="RPE mede o esforço percebido de 1 a 10. 10 representa esforço máximo; 8 costuma indicar que ainda caberiam poucas repetições." className="mb-1 block cursor-help text-[11px] font-medium text-[var(--text-muted)]">
+            RPE (1–10) <span aria-hidden="true">ⓘ</span>
           </label>
           <input
             type="number"
@@ -246,8 +246,8 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
           />
         </div>
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-            RIR
+          <label title="RIR é o número estimado de repetições que ainda conseguiria fazer ao terminar a série. 0 significa que não sobraria nenhuma." className="mb-1 block cursor-help text-[11px] font-medium text-[var(--text-muted)]">
+            RIR <span aria-hidden="true">ⓘ</span>
           </label>
           <input
             type="number"
@@ -266,8 +266,8 @@ export function ExerciseSetRow(props: ExerciseSetRowProps) {
           />
         </div>
         <div>
-          <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
-            Tempo sob tensão
+          <label title="Use quatro números em segundos: descida (fase excêntrica), pausa alongada, subida (fase concêntrica) e pausa contraída. Ex.: 3-1-1-0." className="mb-1 block cursor-help text-[11px] font-medium text-[var(--text-muted)]">
+            Tempo sob tensão <span aria-hidden="true">ⓘ</span>
           </label>
           <input
             type="text"

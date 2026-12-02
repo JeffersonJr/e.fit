@@ -12,7 +12,9 @@ export const MUSCLE_GROUPS = [
   'Tríceps',
   'Quadríceps',
   'Posterior',
+  'Panturrilha',
   'Glúteos',
+  'Adutores',
   'Abdômen',
 ] as const;
 
@@ -35,6 +37,9 @@ export const EXERCISES_CATALOG: CatalogExerciseItem[] = [
   { name: 'Mesa Flexora', muscle_group: 'Posterior', equipment: 'Máquina' },
   { name: 'Levantamento Terra', muscle_group: 'Posterior', equipment: 'Barra' },
   { name: 'Hip Thrust', muscle_group: 'Glúteos', equipment: 'Barra' },
+  { name: 'Elevação de Panturrilha em Pé', muscle_group: 'Panturrilha', equipment: 'Máquina' },
+  { name: 'Elevação de Panturrilha Sentado', muscle_group: 'Panturrilha', equipment: 'Máquina' },
+  { name: 'Cadeira Adutora', muscle_group: 'Adutores', equipment: 'Máquina' },
   { name: 'Abdominal Reto', muscle_group: 'Abdômen', equipment: 'Peso Corporal' },
   { name: 'Prancha', muscle_group: 'Abdômen', equipment: 'Peso Corporal' },
 ];
