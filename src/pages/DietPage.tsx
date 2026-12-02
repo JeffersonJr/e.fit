@@ -36,7 +36,7 @@ import {
   saveShoppingInventoryAmount,
 } from '@/services/localStore';
 import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
-import { saveShoppingChecklist, type ShoppingChecklistInput } from '@/services/shoppingService';
+import { getShoppingChecklistErrorMessage, loadShoppingChecklist, saveShoppingChecklist, type ShoppingChecklistInput } from '@/services/shoppingService';
 import type { Diet, IngredientUnit } from '@/types';
 import type { NutritionFood } from '@/data/nutritionLibrary';
 
@@ -101,13 +101,22 @@ function getPackageReference(name: string, unit: IngredientUnit) {
     return { size: 1000, label: 'pacote' };
   }
   if (unit === 'un' && /ovos?/i.test(name)) {
-    return { size: 12, label: 'dúzia' };
+    return { size: 12, label: 'dúzia', unitLabel: 'ovos' };
+  }
+  if (unit === 'un' && /p[aã]o de forma|p[aã]o integral|torrada/i.test(name)) {
+    return { size: 12, label: 'pacote', unitLabel: 'fatias' };
+  }
+  if (unit === 'un' && /barras? de prote[ií]na|barra/i.test(name)) {
+    return { size: 6, label: 'caixa', unitLabel: 'barras' };
+  }
+  if (unit === 'un' && /sach[eê]/i.test(name)) {
+    return { size: 10, label: 'caixa', unitLabel: 'sachês' };
+  }
+  if (unit === 'un' && /c[aá]psulas?/i.test(name)) {
+    return { size: 30, label: 'frasco', unitLabel: 'cápsulas' };
   }
   if (unit === 'g' && /p[aã]o de forma|p[aã]o integral|torrada|wrap|tortilha/i.test(name)) {
     return { size: 450, label: 'pacote' };
-  }
-  if (unit === 'un' && /p[aã]o de forma|p[aã]o integral|torrada|wrap|tortilha/i.test(name)) {
-    return { size: 1, label: 'pacote' };
   }
   return null;
 }
@@ -120,9 +129,9 @@ interface ShoppingPurchaseOption {
 }
 
 function getShoppingPurchaseOptions(
-  name: string,
   unit: IngredientUnit,
-  packageReference: ReturnType<typeof getPackageReference>
+  packageReference: ReturnType<typeof getPackageReference>,
+  unitsPerPackage?: number
 ): ShoppingPurchaseOption[] {
   const options: ShoppingPurchaseOption[] = [];
   if (unit === 'g') {
@@ -137,15 +146,19 @@ function getShoppingPurchaseOptions(
     options.push({ id: 'col', label: 'Colheres', unit: 'col', factor: 1 });
   }
   if (packageReference) {
+    const packageFactor = unit === 'un' ? unitsPerPackage ?? packageReference.size : packageReference.size;
     options.push({
       id: 'package',
-      label: `${packageReference.label[0].toLocaleUpperCase('pt-BR')}${packageReference.label.slice(1)}${packageReference.size === 1 ? '' : ` (${packageReference.size} ${unit})`}`,
+      label: unit === 'un'
+        ? `${packageReference.label[0].toLocaleUpperCase('pt-BR')}${packageReference.label.slice(1)} (${packageFactor} ${packageReference.unitLabel ?? 'unidades'}/embalagem)`
+        : `${packageReference.label[0].toLocaleUpperCase('pt-BR')}${packageReference.label.slice(1)} (${packageReference.size} ${unit})`,
       unit: packageReference.label,
-      factor: packageReference.size,
+      factor: packageFactor,
     });
   }
-  if (unit === 'un' && /ovos?/i.test(name) && !packageReference) {
-    options.push({ id: 'dozen', label: 'Dúzias', unit: 'dúzia', factor: 12 });
+  if (unit === 'un' && !packageReference) {
+    const packageFactor = unitsPerPackage ?? 12;
+    options.push({ id: 'package', label: `Pacote (${packageFactor} unidades/embalagem)`, unit: 'pacote', factor: packageFactor });
   }
   return options;
 }
@@ -241,6 +254,7 @@ export function DietPage() {
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [purchaseUnits, setPurchaseUnits] = useState<Record<string, string>>({});
+  const [packagePlans, setPackagePlans] = useState<Record<string, { unitsPerPackage: number; packageCount: number | null }>>({});
   const [savingChecklist, setSavingChecklist] = useState(false);
 
   // Editor de dieta
@@ -263,6 +277,9 @@ export function DietPage() {
       : 0;
     const next = { ...shoppingInventory, [itemKey]: quantity };
     setShoppingInventory(next);
+    setPackagePlans((current) => current[itemKey]
+      ? { ...current, [itemKey]: { ...current[itemKey], packageCount: null } }
+      : current);
     setInventoryError(null);
     if (!userId) return;
     try {
@@ -311,6 +328,33 @@ export function DietPage() {
       setInventoryLoading(false);
     }
   }, [userId]);
+
+  async function openShoppingList() {
+    setShoppingOpen(true);
+    if (!userId) return;
+    setInventoryLoading(true);
+    setInventoryError(null);
+    try {
+      const saved = await loadShoppingChecklist(userId);
+      if (saved.items.length > 0) setShoppingPeriod(saved.period_days);
+      const savedPlans: Record<string, { unitsPerPackage: number; packageCount: number | null }> = {};
+      const savedUnits: Record<string, string> = {};
+      for (const item of saved.items) {
+        if (item.package_count != null && item.units_per_package != null) {
+          savedPlans[item.item_key] = { packageCount: item.package_count, unitsPerPackage: item.units_per_package };
+          savedUnits[item.item_key] = 'package';
+        } else if (['g', 'kg', 'ml', 'l', 'un', 'col'].includes(item.purchase_unit)) {
+          savedUnits[item.item_key] = item.purchase_unit;
+        }
+      }
+      setPackagePlans((current) => ({ ...current, ...savedPlans }));
+      setPurchaseUnits((current) => ({ ...current, ...savedUnits }));
+    } catch (err) {
+      setInventoryError(err instanceof Error ? err.message : 'Não foi possível carregar as embalagens salvas.');
+    } finally {
+      setInventoryLoading(false);
+    }
+  }
 
   const mealGroups = useMemo(
     () => (diet ? groupDietMeals(diet.meals) : []),
@@ -435,14 +479,20 @@ export function DietPage() {
         const owned = Math.max(0, Number(shoppingInventory[key]) || 0);
         const remaining = Math.max(0, required - owned);
         const packageReference = getPackageReference(item.name, item.unit);
-        const packageCount =
-          remaining > 0 && packageReference
-            ? Math.ceil(remaining / packageReference.size)
-            : 0;
-        const purchaseOptions = getShoppingPurchaseOptions(item.name, item.unit, packageReference);
+        const savedPackagePlan = packagePlans[key];
+        const unitsPerPackage = item.unit === 'un'
+          ? Math.max(1, Number(savedPackagePlan?.unitsPerPackage ?? packageReference?.size ?? 12) || 1)
+          : packageReference?.size ?? 1;
+        const unitLabel = packageReference?.unitLabel ?? 'unidades';
+        const purchaseOptions = getShoppingPurchaseOptions(item.unit, packageReference, unitsPerPackage);
         const preferredUnitId = purchaseUnits[key]
           ?? (packageReference ? 'package' : item.unit === 'g' && remaining >= 1000 ? 'kg' : item.unit);
         const purchaseOption = purchaseOptions.find((option) => option.id === preferredUnitId) ?? purchaseOptions[0];
+        const packageCount = remaining > 0 && purchaseOption?.id === 'package'
+          ? item.unit === 'un'
+            ? savedPackagePlan?.packageCount ?? Math.ceil(remaining / unitsPerPackage)
+            : packageReference ? Math.ceil(remaining / packageReference.size) : 0
+          : 0;
         const purchaseAmount = purchaseOption?.id === 'package'
           ? packageCount
           : remaining / (purchaseOption?.factor ?? 1);
@@ -454,12 +504,16 @@ export function DietPage() {
           remaining,
           packageReference,
           packageCount,
+          unitsPerPackage,
+          unitLabel,
+          totalPackageUnits: item.unit === 'un' && purchaseOption?.id === 'package' ? packageCount * unitsPerPackage : null,
+          packageMode: item.unit === 'un' && purchaseOption?.id === 'package',
           purchaseOptions,
           purchaseOption,
           purchaseAmount,
         };
       }),
-    [shoppingItems, shoppingPeriod, shoppingInventory, purchaseUnits]
+    [shoppingItems, shoppingPeriod, shoppingInventory, purchaseUnits, packagePlans]
   );
 
   function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
@@ -764,7 +818,9 @@ export function DietPage() {
     const text = itemsToBuy
       .map((item) => {
         const option = item.purchaseOption;
-        return `- ${item.name}: ${formatShoppingAmount(item.purchaseAmount)} ${option?.unit ?? item.unit} a comprar (exato: ${formatShoppingAmount(item.remaining)} ${item.unit})`;
+        return item.packageMode
+          ? `- ${item.name}: ${item.packageCount} ${option?.unit ?? 'pacotes'} × ${item.unitsPerPackage} ${item.unitLabel}/pacote = ${item.totalPackageUnits} ${item.unit}`
+          : `- ${item.name}: ${formatShoppingAmount(item.purchaseAmount)} ${option?.unit ?? item.unit} a comprar (exato: ${formatShoppingAmount(item.remaining)} ${item.unit})`;
       })
       .join('\n');
     try {
@@ -792,6 +848,31 @@ export function DietPage() {
     }
   }
 
+  function updatePackageCount(itemKey: string, rawValue: string, unitsPerPackage: number) {
+    const parsed = rawValue === '' ? 0 : Math.max(0, Math.floor(Number(rawValue) || 0));
+    setPackagePlans((current) => ({
+      ...current,
+      [itemKey]: { unitsPerPackage, packageCount: parsed },
+    }));
+  }
+
+  function updateUnitsPerPackage(itemKey: string, rawValue: string) {
+    const parsed = rawValue === '' ? 0 : Math.max(1, Math.floor(Number(rawValue) || 1));
+    setPackagePlans((current) => ({
+      ...current,
+      [itemKey]: { unitsPerPackage: parsed, packageCount: null },
+    }));
+  }
+
+  function updateTotalPackageUnits(itemKey: string, rawValue: string, unitsPerPackage: number) {
+    const requested = rawValue === '' ? 0 : Math.max(0, Math.floor(Number(rawValue) || 0));
+    const packageCount = requested === 0 ? 0 : Math.ceil(requested / unitsPerPackage);
+    setPackagePlans((current) => ({
+      ...current,
+      [itemKey]: { unitsPerPackage, packageCount },
+    }));
+  }
+
   async function handleOpenMarketChecklist() {
     if (!userId || savingChecklist) return;
     const items: ShoppingChecklistInput[] = shoppingPlan
@@ -801,7 +882,17 @@ export function DietPage() {
         name: item.name,
         purchase_quantity: item.purchaseAmount,
         purchase_unit: item.purchaseOption?.unit ?? item.unit,
+        ...(item.packageMode ? {
+          package_count: item.packageCount,
+          units_per_package: item.unitsPerPackage,
+          unit_label: item.unitLabel,
+        } : {}),
       }));
+    const invalidPackage = items.find((item) => item.package_count != null && (!Number.isInteger(item.package_count) || item.package_count < 1 || !Number.isInteger(item.units_per_package) || (item.units_per_package ?? 0) < 1));
+    if (invalidPackage) {
+      setInventoryError(`Informe uma quantidade positiva de pacotes e unidades por embalagem para ${invalidPackage.name}.`);
+      return;
+    }
     if (items.length === 0) {
       showToast({ type: 'info', title: 'Você já tem tudo o que precisa em casa.' });
       return;
@@ -812,7 +903,7 @@ export function DietPage() {
       setShoppingOpen(false);
       navigate('/shopping');
     } catch (err) {
-      setInventoryError(err instanceof Error ? err.message : 'Não foi possível preparar o checklist do mercado.');
+      setInventoryError(getShoppingChecklistErrorMessage(err));
     } finally {
       setSavingChecklist(false);
     }
@@ -1332,7 +1423,7 @@ export function DietPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShoppingOpen(true)}
+            onClick={() => void openShoppingList()}
             className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:border-sky-500/40"
           >
             <ShoppingCart className="h-4 w-4 text-sky-500" aria-hidden="true" />
@@ -1447,7 +1538,10 @@ export function DietPage() {
                   key={days}
                   type="button"
                   aria-pressed={shoppingPeriod === days}
-                  onClick={() => setShoppingPeriod(days)}
+                  onClick={() => {
+                    setShoppingPeriod(days);
+                    setPackagePlans((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, packageCount: null }])));
+                  }}
                   className={`touch-target rounded-lg px-2 text-xs font-bold ${
                     shoppingPeriod === days
                       ? 'efit-gradient text-zinc-950'
@@ -1481,9 +1575,10 @@ export function DietPage() {
                 shoppingPlan.map((item) => {
                   const inputMode = inventoryInputMode[item.key] ?? 'quantity';
                   const packageReference = item.packageReference;
-                  const isPackageMode = inputMode === 'package' && packageReference;
+                  const inventoryPackageSize = item.unit === 'un' ? item.unitsPerPackage : packageReference?.size ?? 1;
+                  const isPackageMode = inputMode === 'package' && (item.unit === 'un' || Boolean(packageReference));
                   const inventoryInput = isPackageMode
-                    ? item.owned / packageReference.size
+                    ? item.owned / inventoryPackageSize
                     : item.owned;
 
                   return (
@@ -1511,10 +1606,27 @@ export function DietPage() {
                               {item.purchaseOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                             </select>
                           </label>
+                          {item.packageMode && (
+                            <div className="mt-2 grid max-w-[min(72vw,19rem)] grid-cols-2 gap-2">
+                              <label className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                                Pacotes
+                                <input type="number" min="0" step="1" inputMode="numeric" value={item.packageCount} onChange={(event) => updatePackageCount(item.key, event.target.value, item.unitsPerPackage)} className="mt-1 h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-bold text-[var(--text-primary)]" />
+                              </label>
+                              <label className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                                Unidades/embalagem
+                                <input type="number" min="1" step="1" inputMode="numeric" value={item.unitsPerPackage} onChange={(event) => updateUnitsPerPackage(item.key, event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-bold text-[var(--text-primary)]" />
+                              </label>
+                              <label className="col-span-2 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                Total de {item.unitLabel}
+                                <input type="number" min="0" step="1" inputMode="numeric" value={item.totalPackageUnits ?? 0} onChange={(event) => updateTotalPackageUnits(item.key, event.target.value, item.unitsPerPackage)} className="mt-1 h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-bold text-[var(--text-primary)]" />
+                                <span className="mt-1 block font-normal text-[var(--text-muted)]">Total calculado por pacotes × unidades por embalagem; ao ajustar o total, arredondamos para pacotes inteiros.</span>
+                              </label>
+                            </div>
+                          )}
                         </div>
                         <label className="shrink-0 text-[10px] font-semibold text-[var(--text-secondary)]">
                           Já tenho
-                          {packageReference && (
+                          {(packageReference || item.unit === 'un') && (
                             <select
                               aria-label={`Unidade do estoque de ${item.name}`}
                               value={inputMode}
@@ -1527,9 +1639,7 @@ export function DietPage() {
                               className="mt-1 h-7 w-full max-w-[min(44vw,10rem)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 pr-6 text-[10px] text-[var(--text-primary)]"
                             >
                               <option value="quantity">Em {item.unit}</option>
-                              <option value="package">
-                                Em {packageReference.label}s ({packageReference.size} {item.unit})
-                              </option>
+                              <option value="package">Em {item.unit === 'un' ? packageReference?.label ?? 'pacotes' : packageReference?.label ?? 'pacotes'} ({inventoryPackageSize} {item.unit === 'un' ? item.unitLabel : item.unit}/embalagem)</option>
                             </select>
                           )}
                           <span className="mt-1 flex items-center gap-1">
@@ -1544,7 +1654,7 @@ export function DietPage() {
                                 updateInventory(
                                   item.key,
                                   e.target.value,
-                                  isPackageMode ? packageReference.size : 1
+                                  isPackageMode ? inventoryPackageSize : 1
                                 )
                               }
                               placeholder="0"
@@ -1552,7 +1662,7 @@ export function DietPage() {
                               className="h-9 w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
                             />
                             <span>
-                              {isPackageMode ? packageReference.label : item.unit}
+                              {isPackageMode ? packageReference?.label ?? 'pacote(s)' : item.unit}
                             </span>
                           </span>
                         </label>
@@ -1567,7 +1677,13 @@ export function DietPage() {
                           <span className="mt-0.5 block">
                             Forma selecionada: <strong>{formatShoppingAmount(item.purchaseAmount)} {item.purchaseOption?.unit ?? item.unit}</strong>.
                           </span>
-                          {packageReference && (
+                          {item.packageMode && item.totalPackageUnits != null && (
+                            <span className="mt-0.5 block">
+                              Cada embalagem leva {item.unitsPerPackage} {item.unitLabel}; os pacotes selecionados somam {item.totalPackageUnits} {item.unit}.
+                              {item.totalPackageUnits > item.remaining ? ` Você levará ${item.totalPackageUnits - item.remaining} ${item.unit} a mais que o necessário.` : item.totalPackageUnits < item.remaining ? ` Ainda faltam ${item.remaining - item.totalPackageUnits} ${item.unit} para cobrir a necessidade.` : ''}
+                            </span>
+                          )}
+                          {packageReference && item.unit !== 'un' && (
                             <span className="mt-0.5 block">
                               Equivale a {item.packageCount}{' '}
                               {packageReference.label}

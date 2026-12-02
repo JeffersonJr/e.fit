@@ -55,6 +55,12 @@ export function ShoppingChecklistPage() {
 
   const checkedCount = checklist.items.filter((item) => item.checked).length;
   const progress = checklist.items.length > 0 ? Math.round((checkedCount / checklist.items.length) * 100) : 0;
+  const pluralizePackage = (unit: string, count: number) => {
+    if (count === 1) return unit;
+    if (unit.endsWith('ão')) return `${unit.slice(0, -2)}ões`;
+    if (unit.endsWith('a')) return `${unit}s`;
+    return `${unit}s`;
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
@@ -107,7 +113,14 @@ export function ShoppingChecklistPage() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={`block break-words text-sm font-bold ${item.checked ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}>{item.name}</span>
-                  <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">{item.purchase_quantity.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} {item.purchase_unit}</span>
+                  {item.package_count != null && item.units_per_package != null ? (
+                    <>
+                      <span className="mt-0.5 block text-sm font-extrabold text-emerald-700 dark:text-emerald-300">{item.package_count} {pluralizePackage(item.purchase_unit, item.package_count)}</span>
+                      <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">{item.units_per_package} {item.unit_label ?? 'unidades'}/embalagem · total {item.package_count * item.units_per_package} {item.unit_label ?? 'unidades'}</span>
+                    </>
+                  ) : (
+                    <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">{item.purchase_quantity.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} {item.purchase_unit}</span>
+                  )}
                 </span>
                 {item.checked && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-label="Item pego" />}
               </button>

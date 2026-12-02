@@ -24,6 +24,9 @@ export interface ShoppingChecklistItem {
   name: string;
   purchase_quantity: number;
   purchase_unit: string;
+  package_count?: number | null;
+  units_per_package?: number | null;
+  unit_label?: string | null;
   period_days: 7 | 30;
   checked: boolean;
 }
