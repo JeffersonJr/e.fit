@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">e.fit</string>
+    <string name="title_activity_main">e.fit</string>
+    <string name="package_name">com.evolves.efit</string>
+    <string name="custom_url_scheme">com.evolves.efit</string>
+</resources>

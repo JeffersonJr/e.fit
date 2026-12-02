@@ -60,7 +60,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col justify-center bg-[var(--bg-primary)] px-4 py-8">
+    <div className="pt-safe pb-safe px-safe flex min-h-dvh flex-col justify-center bg-[var(--bg-primary)] py-8">
       <div className="mx-auto w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <BrandLogo size="md" />

@@ -36,9 +36,9 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="px-safe fixed inset-0 z-50 flex items-center justify-center bg-black/60 py-6 backdrop-blur-xs"
     >
-      <div className="efit-surface w-full max-w-md rounded-2xl border p-5 shadow-2xl">
+      <div className="efit-surface w-full max-w-md rounded-2xl border p-5 shadow-2xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div

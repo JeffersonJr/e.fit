@@ -60,13 +60,13 @@ export function OnboardingPage() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]">
-      {/* Barra superior minimalista */}
-      <header className="pt-safe mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4">
+      {/* Barra superior minimalista com respiro para iOS */}
+      <header className="pt-safe px-safe mx-auto flex w-full max-w-xl items-center justify-between pb-3">
         <BrandLogo size="sm" />
         <ThemeToggle compact />
       </header>
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 pb-10">
+      <main className="px-safe pb-safe mx-auto flex w-full max-w-xl flex-1 flex-col justify-center py-6">
         {step === 'welcome' ? (
           <section
             aria-labelledby="onboarding-welcome-title"

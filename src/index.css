@@ -34,12 +34,14 @@
   html {
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
   }
 
   body {
     background-color: var(--bg-primary);
     color: var(--text-primary);
     min-height: 100dvh;
+    overflow-x: clip;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
 }
@@ -74,10 +76,19 @@
   min-height: 44px;
 }
 
-.pb-safe {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+.pt-safe {
+  padding-top: calc(0.625rem + env(safe-area-inset-top));
 }
 
-.pt-safe {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
+.pb-safe {
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: max(1.25rem, calc(1rem + env(safe-area-inset-left)));
+  padding-right: max(1.25rem, calc(1rem + env(safe-area-inset-right)));
+}
+
+.pb-mobile-nav {
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
 }

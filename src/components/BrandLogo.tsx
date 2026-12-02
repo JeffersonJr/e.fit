@@ -1,97 +1,65 @@
-import { useId } from 'react';
+type LogoVariant = 'oficial' | 'white' | 'green' | 'blue' | 'gray';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
-  showPoweredBy?: boolean;
+  variant?: LogoVariant;
   className?: string;
 }
 
 const sizeConfig = {
   sm: {
-    icon: 28,
-    title: 'text-lg',
-    sub: 'text-[10px]',
-    gap: 'gap-2',
+    imgHeight: 'h-9',
   },
   md: {
-    icon: 36,
-    title: 'text-xl',
-    sub: 'text-[11px]',
-    gap: 'gap-2.5',
+    imgHeight: 'h-10',
   },
   lg: {
-    icon: 48,
-    title: 'text-3xl',
-    sub: 'text-xs',
-    gap: 'gap-3',
+    imgHeight: 'h-14',
   },
 };
 
+const LOGO_SRC: Record<LogoVariant, string> = {
+  oficial: '/logos/efit%20oficial.svg',
+  white: '/logos/efit%20white.svg',
+  green: '/logos/efit%20green.svg',
+  blue: '/logos/efit%20blue.svg',
+  gray: '/logos/efit%20gray.svg',
+};
+
 /**
- * Marca gráfica e.fit ("powered by evolves") com hexágono vazado em gradiente esmeralda-ciano.
+ * Logo principal e.fit ("powered by evolves") usando os arquivos SVG oficiais de public/logos
+ * com ajuste visual para temas claro e escuro.
  */
 export function BrandLogo({
   size = 'md',
-  showPoweredBy = true,
+  variant = 'oficial',
   className = '',
 }: BrandLogoProps) {
-  const gradientId = useId();
   const cfg = sizeConfig[size];
+  const src = LOGO_SRC[variant];
 
   return (
-    <div className={`inline-flex items-center ${cfg.gap} select-none ${className}`}>
-      <svg
-        width={cfg.icon}
-        height={cfg.icon}
-        viewBox="0 0 48 48"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-        className="shrink-0"
-      >
-        <defs>
-          <linearGradient
-            id={gradientId}
-            x1="6"
-            y1="4"
-            x2="42"
-            y2="44"
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop offset="0%" stopColor="#10B981" />
-            <stop offset="50%" stopColor="#34D399" />
-            <stop offset="100%" stopColor="#0EA5E9" />
-          </linearGradient>
-        </defs>
-        {/* Hexágono externo vazado */}
-        <path
-          d="M24 3.5L41.75 13.75V34.25L24 44.5L6.25 34.25V13.75L24 3.5Z"
-          stroke={`url(#${gradientId})`}
-          strokeWidth="3.5"
-          strokeLinejoin="round"
+    <div className={`inline-flex items-center select-none ${className}`}>
+      {variant === 'oficial' ? (
+        <>
+          <img
+            src={LOGO_SRC.oficial}
+            alt="e.fit — powered by evolves"
+            className={`${cfg.imgHeight} w-auto object-contain dark:hidden`}
+          />
+          <img
+            src={LOGO_SRC.white}
+            alt="e.fit — powered by evolves"
+            className={`${cfg.imgHeight} hidden w-auto object-contain dark:block`}
+          />
+        </>
+      ) : (
+        <img
+          src={src}
+          alt="e.fit — powered by evolves"
+          className={`${cfg.imgHeight} w-auto object-contain`}
         />
-        {/* Hexágono interno sutil para profundidade técnica */}
-        <path
-          d="M24 12.5L33.96 18.25V29.75L24 35.5L14.04 29.75V18.25L24 12.5Z"
-          stroke={`url(#${gradientId})`}
-          strokeWidth="1.75"
-          strokeOpacity="0.45"
-          strokeLinejoin="round"
-        />
-      </svg>
-
-      <div className="flex flex-col leading-none">
-        <span className={`${cfg.title} font-extrabold tracking-tight text-[var(--text-primary)]`}>
-          e<span className="efit-gradient-text">.fit</span>
-        </span>
-        {showPoweredBy && (
-          <span
-            className={`${cfg.sub} font-medium tracking-wide text-[var(--text-muted)] mt-0.5`}
-          >
-            powered by <strong className="font-semibold text-[var(--text-secondary)]">evolves</strong>
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 }

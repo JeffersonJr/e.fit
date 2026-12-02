@@ -123,8 +123,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      {/* Header Mobile (< 768px) */}
-      <header className="pt-safe sticky top-0 z-20 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-4 py-2.5 backdrop-blur-md md:hidden">
+      {/* Header Mobile (< 768px) com respiro e safe-area-insets */}
+      <header className="pt-safe px-safe sticky top-0 z-20 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 pb-3 backdrop-blur-md md:hidden">
         <Link to="/" aria-label="e.fit início">
           <BrandLogo size="sm" />
         </Link>
@@ -133,12 +133,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Área de conteúdo principal */}
-      <main className="mx-auto min-h-[calc(100dvh-7.5rem)] w-full max-w-5xl px-4 py-5 pb-28 md:ml-64 md:w-auto md:max-w-none md:px-8 md:py-7 md:pb-10">
-        <div className="mx-auto max-w-5xl">{children}</div>
+      {/* Área de conteúdo principal com margens laterais confortáveis */}
+      <main className="px-safe pb-mobile-nav min-h-[calc(100dvh-7.5rem)] w-full pt-6 md:ml-64 md:w-auto md:px-10 md:py-8 md:pb-12">
+        <div className="mx-auto w-full max-w-4xl">{children}</div>
 
         {/* Rodapé institucional com Sobre e Contato */}
-        <footer className="mx-auto mt-12 max-w-5xl border-t border-[var(--border-subtle)] pt-6 text-xs text-[var(--text-muted)]">
+        <footer className="mx-auto mt-14 w-full max-w-4xl border-t border-[var(--border-subtle)] pt-6 text-xs text-[var(--text-muted)]">
           <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <span>
               <strong className="text-[var(--text-primary)]">e.fit</strong> · powered by evolves
@@ -158,12 +158,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </footer>
       </main>
 
-      {/* Barra inferior fixa em Mobile (< 768px) com 5 abas */}
+      {/* Barra inferior fixa em Mobile (< 768px) com 5 abas e safe-area-insets */}
       <nav
         aria-label="Navegação inferior"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-1 pt-1.5 backdrop-blur-md md:hidden"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 backdrop-blur-md md:hidden"
       >
-        <ul className="grid grid-cols-5 gap-1">
+        <ul className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             return (
