@@ -6,15 +6,20 @@ import {
   Clock,
   Flame,
   History,
+  ImageDown,
   Minus,
   Pause,
   Play,
   Plus,
   SkipForward,
+  Share2,
   Timer,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SET_TYPE_OPTIONS } from '@/components/ExerciseSetRow';
 import { ErrorState, LoadingState } from '@/components/StateViews';
@@ -42,6 +47,129 @@ function formatTimer(totalSeconds: number): string {
   const secs = totalSeconds % 60;
   const pad = (n: number) => String(n).padStart(2, '0');
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function createSummaryImage(session: WorkoutSession, prs: PersonalRecord[]): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      reject(new Error('Não foi possível gerar a imagem neste dispositivo.'));
+      return;
+    }
+
+    const roundedRect = (x: number, y: number, width: number, height: number, radius: number) => {
+      context.beginPath();
+      if (typeof context.roundRect === 'function') {
+        context.roundRect(x, y, width, height, radius);
+      } else {
+        context.moveTo(x + radius, y);
+        context.lineTo(x + width - radius, y);
+        context.quadraticCurveTo(x + width, y, x + width, y + radius);
+        context.lineTo(x + width, y + height - radius);
+        context.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+        context.lineTo(x + radius, y + height);
+        context.quadraticCurveTo(x, y + height, x, y + height - radius);
+        context.lineTo(x, y + radius);
+        context.quadraticCurveTo(x, y, x + radius, y);
+        context.closePath();
+      }
+    };
+    const background = context.createLinearGradient(0, 0, 1080, 1350);
+    background.addColorStop(0, '#0b1220');
+    background.addColorStop(1, '#111827');
+    context.fillStyle = background;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    const accent = context.createLinearGradient(100, 0, 980, 0);
+    accent.addColorStop(0, '#a3e635');
+    accent.addColorStop(1, '#34d399');
+    roundedRect(72, 72, 936, 1206, 42);
+    context.fillStyle = '#111a28';
+    context.fill();
+    context.strokeStyle = '#263448';
+    context.lineWidth = 3;
+    context.stroke();
+    roundedRect(118, 118, 12, 82, 6);
+    context.fillStyle = accent;
+    context.fill();
+
+    context.textAlign = 'left';
+    context.fillStyle = '#f8fafc';
+    context.font = '800 54px system-ui, sans-serif';
+    context.fillText('e.fit', 158, 174);
+    context.fillStyle = '#9ca3af';
+    context.font = '500 23px system-ui, sans-serif';
+    context.fillText('powered by evolves', 160, 211);
+
+    context.fillStyle = '#d1fae5';
+    context.font = '700 25px system-ui, sans-serif';
+    context.fillText('TREINO CONCLUÍDO', 118, 326);
+    context.fillStyle = '#f8fafc';
+    context.font = '800 52px system-ui, sans-serif';
+    const title = session.workout_name.length > 25 ? `${session.workout_name.slice(0, 24)}…` : session.workout_name;
+    context.fillText(title, 118, 400);
+    context.fillStyle = '#aab5c4';
+    context.font = '500 24px system-ui, sans-serif';
+    const completedAt = session.completed_at ?? session.started_at;
+    context.fillText(new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' }).format(new Date(completedAt)), 118, 450);
+
+    const doneSets = session.sets.filter((set) => set.completed).length;
+    const doneExercises = new Set(session.sets.filter((set) => set.completed).map((set) => set.exercise_name)).size;
+    const stats = [
+      { label: 'DURAÇÃO', value: formatTimer(session.duration_seconds) },
+      { label: 'VOLUME', value: `${Math.round(session.total_volume_kg).toLocaleString('pt-BR')} kg` },
+      { label: 'EXERCÍCIOS', value: String(doneExercises) },
+      { label: 'SÉRIES', value: `${doneSets}/${session.sets.length}` },
+    ];
+    stats.forEach((stat, index) => {
+      const column = index % 2;
+      const row = Math.floor(index / 2);
+      const x = 118 + column * 440;
+      const y = 520 + row * 190;
+      roundedRect(x, y, 410, 150, 24);
+      context.fillStyle = '#1b2738';
+      context.fill();
+      context.fillStyle = '#93a4b8';
+      context.font = '700 20px system-ui, sans-serif';
+      context.fillText(stat.label, x + 28, y + 48);
+      context.fillStyle = index === 1 ? '#a3e635' : '#f8fafc';
+      context.font = '800 43px system-ui, sans-serif';
+      context.fillText(stat.value, x + 28, y + 108);
+    });
+
+    if (prs.length > 0) {
+      roundedRect(118, 930, 850, 130, 24);
+      context.fillStyle = '#27351e';
+      context.fill();
+      context.fillStyle = '#bef264';
+      context.font = '800 24px system-ui, sans-serif';
+      context.fillText(`🏆 ${prs.length} ${prs.length === 1 ? 'recorde pessoal' : 'recordes pessoais'}`, 148, 982);
+      context.fillStyle = '#f8fafc';
+      context.font = '600 21px system-ui, sans-serif';
+      const prName = prs[0].exercise_name.length > 34 ? `${prs[0].exercise_name.slice(0, 33)}…` : prs[0].exercise_name;
+      context.fillText(`${prName} · ${prs[0].weight_kg} kg × ${prs[0].reps}`, 148, 1025);
+    }
+
+    context.fillStyle = '#8492a6';
+    context.font = '500 20px system-ui, sans-serif';
+    context.textAlign = 'center';
+    context.fillText('Consistência se constrói treino a treino.', 540, 1190);
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Não foi possível exportar o resumo.')), 'image/png');
+  });
+}
+
+async function writeSummaryImageToCache(blob: Blob, fileName: string): Promise<string> {
+  const base64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível preparar o arquivo para compartilhar.'));
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.readAsDataURL(blob);
+  });
+  const saved = await Filesystem.writeFile({ path: fileName, data: base64, directory: Directory.Cache });
+  return saved.uri;
 }
 
 export function ActiveWorkoutPage() {
@@ -74,6 +202,7 @@ export function ActiveWorkoutPage() {
   } | null>(null);
   const [summaryNotes, setSummaryNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [summaryImageAction, setSummaryImageAction] = useState<'download' | 'share' | null>(null);
 
   const initSession = useCallback(async () => {
     if (!userId || !id) return;
@@ -304,6 +433,90 @@ export function ActiveWorkoutPage() {
     }
   }
 
+  function getSummaryFileName(data: NonNullable<typeof summaryData>) {
+    const date = new Date(data.session.completed_at ?? data.session.started_at).toISOString().slice(0, 10);
+    const workout = data.session.workout_name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-');
+    return `e-fit-resumo-${workout}-${date}.png`;
+  }
+
+  async function handleSummaryImage(action: 'download' | 'share') {
+    if (!summaryData || summaryImageAction) return;
+    setSummaryImageAction(action);
+    try {
+      const blob = await createSummaryImage(summaryData.session, summaryData.prs);
+      const fileName = getSummaryFileName(summaryData);
+      if (Capacitor.isNativePlatform()) {
+        const fileUri = await writeSummaryImageToCache(blob, fileName);
+        await Share.share({
+          title: `Resumo do treino: ${summaryData.session.workout_name}`,
+          text: `${summaryData.session.workout_name} · ${Math.round(summaryData.session.total_volume_kg)} kg de volume no e.fit`,
+          files: [fileUri],
+          dialogTitle: action === 'download' ? 'Salvar ou enviar imagem' : 'Compartilhar treino',
+        });
+        showToast({
+          type: 'success',
+          title: action === 'download' ? 'Imagem pronta para salvar' : 'Resumo compartilhado',
+          description: action === 'download' ? 'Escolha Salvar Imagem ou Arquivos no menu do dispositivo.' : undefined,
+        });
+        return;
+      }
+
+      const file = new File([blob], fileName, { type: 'image/png' });
+      if (action === 'share' && navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: `Resumo do treino: ${summaryData.session.workout_name}`,
+          text: 'Meu treino no e.fit',
+          files: [file],
+        });
+        showToast({ type: 'success', title: 'Resumo compartilhado' });
+        return;
+      }
+
+      if (action === 'share' && navigator.share) {
+        await navigator.share({
+          title: `Resumo do treino: ${summaryData.session.workout_name}`,
+          text: `${summaryData.session.workout_name} · ${Math.round(summaryData.session.total_volume_kg)} kg de volume no e.fit`,
+        });
+        showToast({
+          type: 'success',
+          title: 'Resumo compartilhado',
+          description: 'Este navegador compartilhou o texto; use Baixar imagem para enviar o card visual.',
+        });
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast({
+        type: 'success',
+        title: action === 'download' ? 'Imagem baixada' : 'Imagem pronta para compartilhar',
+        description: action === 'share' ? 'O navegador não oferece compartilhamento de arquivos; a imagem foi baixada para você anexar.' : undefined,
+      });
+    } catch (err) {
+      if (
+        (err instanceof Error && /cancel|dismiss/i.test(err.message)) ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) return;
+      showToast({
+        type: 'error',
+        title: action === 'download' ? 'Não foi possível salvar a imagem' : 'Não foi possível compartilhar',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+      });
+    } finally {
+      setSummaryImageAction(null);
+    }
+  }
+
   if (loading) return <LoadingState message="Preparando sessão de treino..." />;
   if (error || !session) {
     return (
@@ -317,9 +530,11 @@ export function ActiveWorkoutPage() {
   // Tela de resumo final após conclusão
   if (summaryData) {
     const doneSetsCount = summaryData.session.sets.filter((s) => s.completed).length;
+    const doneExercisesCount = new Set(summaryData.session.sets.filter((s) => s.completed).map((s) => s.exercise_name)).size;
+    const completedDate = new Date(summaryData.session.completed_at ?? summaryData.session.started_at);
     return (
-      <div className="mx-auto max-w-2xl space-y-5">
-        <section className="efit-surface rounded-3xl border p-6 text-center shadow-lg">
+      <div className="mx-auto max-w-2xl space-y-5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+        <section className="efit-surface rounded-3xl border p-4 text-center shadow-lg sm:p-6">
           <div className="efit-gradient mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-zinc-950 shadow-md">
             <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
           </div>
@@ -329,8 +544,11 @@ export function ActiveWorkoutPage() {
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             {summaryData.session.workout_name}
           </p>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' }).format(completedDate)}
+          </p>
 
-          <div className="mt-6 grid grid-cols-3 gap-3 text-left">
+          <div className="mt-6 grid grid-cols-2 gap-2.5 text-left sm:grid-cols-4 sm:gap-3">
             <div className="rounded-2xl bg-[var(--bg-elevated)] p-3.5">
               <p className="text-[11px] font-medium text-[var(--text-muted)]">Duração</p>
               <p className="tabular-nums mt-1 text-lg font-extrabold text-[var(--text-primary)]">
@@ -344,11 +562,38 @@ export function ActiveWorkoutPage() {
               </p>
             </div>
             <div className="rounded-2xl bg-[var(--bg-elevated)] p-3.5">
+              <p className="text-[11px] font-medium text-[var(--text-muted)]">Exercícios</p>
+              <p className="tabular-nums mt-1 text-lg font-extrabold text-[var(--text-primary)]">
+                {doneExercisesCount}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[var(--bg-elevated)] p-3.5">
               <p className="text-[11px] font-medium text-[var(--text-muted)]">Séries</p>
               <p className="tabular-nums mt-1 text-lg font-extrabold text-[var(--text-primary)]">
                 {doneSetsCount}/{summaryData.session.sets.length}
               </p>
             </div>
+          </div>
+
+          <div className="mt-5 grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={summaryImageAction !== null}
+              onClick={() => void handleSummaryImage('download')}
+              className="touch-target inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 text-sm font-bold text-[var(--text-primary)] hover:border-emerald-500/40 disabled:opacity-60"
+            >
+              <ImageDown className="h-4 w-4" aria-hidden="true" />
+              {summaryImageAction === 'download' ? 'Preparando imagem…' : 'Salvar imagem'}
+            </button>
+            <button
+              type="button"
+              disabled={summaryImageAction !== null}
+              onClick={() => void handleSummaryImage('share')}
+              className="touch-target efit-gradient inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-zinc-950 disabled:opacity-60"
+            >
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              {summaryImageAction === 'share' ? 'Preparando compartilhamento…' : 'Compartilhar resumo'}
+            </button>
           </div>
 
           {summaryData.prs.length > 0 && (

@@ -33,7 +33,7 @@ export interface AdminFeedbackRow {
   category: string | null;
   source_route: string;
   platform: string;
-  status: 'new' | 'review' | 'resolved';
+  status: 'new' | 'review' | 'resolved' | 'blocked';
   created_at: string;
 }
 
@@ -91,6 +91,14 @@ export async function updateAdminFeedbackStatus(feedbackId: string, status: Admi
   const { error } = await supabase.rpc('admin_update_feedback_status', {
     p_feedback_id: feedbackId,
     p_status: status,
+  });
+  if (error) throw error;
+}
+
+export async function deleteAdminFeedback(feedbackId: string): Promise<void> {
+  if (!supabase) throw new Error('O painel exige uma sessão Supabase autenticada.');
+  const { error } = await supabase.rpc('admin_delete_feedback', {
+    p_feedback_id: feedbackId,
   });
   if (error) throw error;
 }

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ShieldCheck, Users, Activity, MessageSquareText, RefreshCw } from 'lucide-react';
+import { ShieldCheck, Users, Activity, MessageSquareText, RefreshCw, Trash2 } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import {
   loadAdminDashboard,
   loadAdminPresence,
+  deleteAdminFeedback,
   updateAdminFeedbackStatus,
   type AdminDashboardData,
   type AdminDashboardFilters,
@@ -12,6 +14,12 @@ import {
 
 const EMPTY_DATA: AdminDashboardData = { users: [], activity: [], feedback: [] };
 const EMPTY_FILTERS: AdminDashboardFilters = { userId: '', from: '', to: '', action: '' };
+const FEEDBACK_COLUMNS: { status: AdminFeedbackRow['status']; label: string; accent: string }[] = [
+  { status: 'new', label: 'Novos', accent: 'border-t-sky-500' },
+  { status: 'review', label: 'Resolvendo', accent: 'border-t-amber-500' },
+  { status: 'resolved', label: 'Resolvido', accent: 'border-t-emerald-500' },
+  { status: 'blocked', label: 'Bloqueado', accent: 'border-t-rose-500' },
+];
 
 function formatDate(value: string | null): string {
   if (!value) return 'Ainda não registrado';
@@ -40,6 +48,8 @@ export function AdminDashboardPage() {
   const [denied, setDenied] = useState(false);
   const [authorized, setAuthorized] = useState(false);
   const [statusSaving, setStatusSaving] = useState<string | null>(null);
+  const [pendingDeleteFeedback, setPendingDeleteFeedback] = useState<AdminFeedbackRow | null>(null);
+  const [feedbackDeleteSaving, setFeedbackDeleteSaving] = useState(false);
   const initialLoadStarted = useRef(false);
 
   const fetchData = useCallback(async (nextFilters: AdminDashboardFilters) => {
@@ -107,18 +117,39 @@ export function AdminDashboardPage() {
 
   async function handleStatusChange(feedback: AdminFeedbackRow, status: AdminFeedbackRow['status']) {
     if (statusSaving) return;
+    const previousStatus = feedback.status;
     setStatusSaving(feedback.id);
     setError(null);
+    setData((current) => ({
+      ...current,
+      feedback: current.feedback.map((item) => item.id === feedback.id ? { ...item, status } : item),
+    }));
     try {
       await updateAdminFeedbackStatus(feedback.id, status);
+    } catch (cause) {
       setData((current) => ({
         ...current,
-        feedback: current.feedback.map((item) => item.id === feedback.id ? { ...item, status } : item),
+        feedback: current.feedback.map((item) => item.id === feedback.id ? { ...item, status: previousStatus } : item),
       }));
-    } catch (cause) {
       setError(friendlyRequestError(cause, 'Não foi possível atualizar o status do feedback.'));
     } finally {
       setStatusSaving(null);
+    }
+  }
+
+  async function handleDeleteFeedback() {
+    if (!pendingDeleteFeedback || feedbackDeleteSaving) return;
+    const target = pendingDeleteFeedback;
+    setFeedbackDeleteSaving(true);
+    setError(null);
+    try {
+      await deleteAdminFeedback(target.id);
+      setData((current) => ({ ...current, feedback: current.feedback.filter((item) => item.id !== target.id) }));
+      setPendingDeleteFeedback(null);
+    } catch (cause) {
+      setError(friendlyRequestError(cause, 'Não foi possível excluir o feedback.'));
+    } finally {
+      setFeedbackDeleteSaving(false);
     }
   }
 
@@ -127,6 +158,7 @@ export function AdminDashboardPage() {
   }
 
   return (
+    <>
     <div className="min-w-0 space-y-5 pb-10">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600"><ShieldCheck className="h-5 w-5" /></span><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Acompanhamento do teste</p><h1 className="text-2xl font-extrabold">Painel e.fit</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">Usuários, atividade e feedbacks do período de teste.</p></div></div>
@@ -164,12 +196,74 @@ export function AdminDashboardPage() {
           {data.activity.length === 0 ? <p className="py-5 text-sm text-[var(--text-muted)]">Nenhuma atividade encontrada para os filtros selecionados.</p> : <div className="mt-3 max-h-[32rem] space-y-2 overflow-y-auto">{data.activity.map((item) => <article key={item.id} className="min-w-0 rounded-xl border border-[var(--border-subtle)] p-3"><div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:justify-between"><p className="min-w-0 break-all text-xs font-bold">{item.name || item.email || item.user_id} · {actionLabel(item.action)}</p><time className="shrink-0 text-[11px] text-[var(--text-muted)]">{formatDate(item.occurred_at)}</time></div><p className="mt-1 break-all text-[11px] text-[var(--text-secondary)]">{item.route || 'Ação registrada'}{item.platform ? ` · ${item.platform}` : ''}</p></article>)}</div>}
         </section>
 
-        <section className="efit-surface rounded-3xl border p-4 sm:p-5">
-          <h2 className="text-sm font-extrabold">Caixa de feedbacks</h2>
-          {data.feedback.length === 0 ? <p className="py-5 text-sm text-[var(--text-muted)]">Ainda não há feedbacks.</p> : <div className="mt-3 space-y-3">{data.feedback.map((item) => <article key={item.id} className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 sm:p-4"><div className="flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><p className="break-all text-xs font-bold">{item.name || 'Usuário'} · {item.email || item.user_id}</p><p className="mt-1 break-words text-[11px] text-[var(--text-muted)]">{formatDate(item.created_at)} · {item.category || 'Geral'} · {item.source_route} · {item.platform}</p></div><select aria-label="Status do feedback" value={item.status} disabled={statusSaving === item.id} onChange={(event) => void handleStatusChange(item, event.target.value as AdminFeedbackRow['status'])} className="touch-target h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs sm:w-auto"><option value="new">Novo</option><option value="review">Em análise</option><option value="resolved">Resolvido</option></select></div><div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2"><div className="min-w-0"><p className="text-[10px] font-bold uppercase text-emerald-600">O que achou</p><p className="mt-1 break-words whitespace-pre-wrap text-xs leading-relaxed">{item.impression}</p></div><div className="min-w-0"><p className="text-[10px] font-bold uppercase text-emerald-600">Pode melhorar</p><p className="mt-1 break-words whitespace-pre-wrap text-xs leading-relaxed">{item.improvements}</p></div></div></article>)}</div>}
+        <section className="efit-surface min-w-0 rounded-3xl border p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold">Caixa de feedbacks</h2>
+            <span className="text-xs text-[var(--text-muted)]">{data.feedback.length} {data.feedback.length === 1 ? 'feedback' : 'feedbacks'}</span>
+          </div>
+          {data.feedback.length === 0 && !loading ? (
+            <p className="mt-3 rounded-2xl border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center text-sm text-[var(--text-muted)]">Ainda não há feedbacks.</p>
+          ) : (
+            <div className="horizontal-chip-list -mx-4 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 xl:grid-cols-4">
+              {FEEDBACK_COLUMNS.map((column) => {
+                const items = data.feedback.filter((item) => item.status === column.status);
+                return (
+                  <section key={column.status} aria-label={`${column.label}: ${items.length} feedbacks`} className={`min-w-[min(86vw,22rem)] snap-start rounded-2xl border border-t-4 border-[var(--border-subtle)] ${column.accent} bg-[var(--bg-surface)] p-3 sm:min-w-0`}>
+                    <header className="mb-3 flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-[var(--text-primary)]">{column.label}</h3>
+                      <span className="inline-flex min-w-7 items-center justify-center rounded-full bg-[var(--bg-elevated)] px-2 py-1 text-xs font-bold text-[var(--text-secondary)]">{items.length}</span>
+                    </header>
+                    {items.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3 py-6 text-center text-xs text-[var(--text-muted)]">Nenhum feedback nesta coluna.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {items.map((item) => (
+                          <article key={item.id} className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                            <div className="flex min-w-0 items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="break-all text-xs font-bold">{item.name || 'Usuário'} · {item.email || item.user_id}</p>
+                                <p className="mt-1 break-words text-[11px] leading-relaxed text-[var(--text-muted)]">{formatDate(item.created_at)} · {item.category || 'Geral'} · {item.source_route} · {item.platform}</p>
+                              </div>
+                              <button type="button" aria-label={`Excluir feedback de ${item.name || item.email || 'usuário'}`} disabled={feedbackDeleteSaving || statusSaving === item.id} onClick={() => setPendingDeleteFeedback(item)} className="touch-target inline-flex shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-50">
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                            <div className="mt-3 space-y-2">
+                              <div>
+                                <p className="text-[10px] font-bold uppercase text-emerald-600">O que achou</p>
+                                <p className="mt-1 break-words whitespace-pre-wrap text-xs leading-relaxed">{item.impression}</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-bold uppercase text-emerald-600">Pode melhorar</p>
+                                <p className="mt-1 break-words whitespace-pre-wrap text-xs leading-relaxed">{item.improvements}</p>
+                              </div>
+                            </div>
+                            <label className="mt-3 block text-[10px] font-bold text-[var(--text-muted)]" htmlFor={`feedback-status-${item.id}`}>Mover para</label>
+                            <select id={`feedback-status-${item.id}`} aria-label="Mover feedback de coluna" value={item.status} disabled={statusSaving === item.id} onChange={(event) => void handleStatusChange(item, event.target.value as AdminFeedbackRow['status'])} className="touch-target mt-1 h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-semibold">
+                              {FEEDBACK_COLUMNS.map((option) => <option key={option.status} value={option.status}>{option.label}</option>)}
+                            </select>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
         </section>
       </>}
     </div>
+    <ConfirmDialog
+      open={pendingDeleteFeedback !== null}
+      title="Excluir feedback?"
+      description="Esta ação remove permanentemente o feedback do painel. O usuário não poderá recuperá-lo."
+      confirmLabel="Excluir feedback"
+      loading={feedbackDeleteSaving}
+      onConfirm={() => void handleDeleteFeedback()}
+      onCancel={() => { if (!feedbackDeleteSaving) setPendingDeleteFeedback(null); }}
+    />
+    </>
   );
 }
 
