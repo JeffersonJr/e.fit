@@ -33,6 +33,7 @@ create table if not exists public.profiles (
   height_cm numeric(5, 1) check (height_cm between 100 and 250),
   weight_kg numeric(6, 2) check (weight_kg between 25 and 400),
   activity_level text check (activity_level in ('light', 'moderate', 'heavy')),
+  water_goal_ml integer check (water_goal_ml between 250 and 10000),
   equipment text[] not null default '{}',
   notification_preferences jsonb not null default '{"workout_reminders": false, "rest_timer_sound": true}'::jsonb,
   onboarding_done boolean not null default false,
@@ -60,6 +61,7 @@ alter table public.profiles add column if not exists age_years smallint check (a
 alter table public.profiles add column if not exists height_cm numeric(5, 1) check (height_cm between 100 and 250);
 alter table public.profiles add column if not exists weight_kg numeric(6, 2) check (weight_kg between 25 and 400);
 alter table public.profiles add column if not exists activity_level text check (activity_level in ('light', 'moderate', 'heavy'));
+alter table public.profiles add column if not exists water_goal_ml integer check (water_goal_ml between 250 and 10000);
 
 drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at

@@ -1,4 +1,4 @@
-import { Award, Clock, Dumbbell, Flame, TrendingUp } from 'lucide-react';
+import { Award, CheckCircle2, Clock, Dumbbell, Flame, TrendingUp, Utensils } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -11,15 +11,22 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { useAuth } from '@/hooks/useAuth';
 import { listBodyMetrics } from '@/services/bodyMetricsService';
 import { listSessions } from '@/services/sessionService';
+import { getDietActionDates } from '@/services/waterService';
 import type { BodyMetric, WorkoutSession } from '@/types';
 
 type ProgressPeriod = '7d' | '30d' | '90d' | 'custom';
+
+function localDayKey(value: string): string {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 
 export function ProgressPage() {
   const { userId } = useAuth();
 
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [metrics, setMetrics] = useState<BodyMetric[]>([]);
+  const [dietDates, setDietDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,12 +40,14 @@ export function ProgressPage() {
     setLoading(true);
     setError(null);
     try {
-      const [sData, mData] = await Promise.all([
+      const [sData, mData, dData] = await Promise.all([
         listSessions(userId),
         listBodyMetrics(userId),
+        getDietActionDates(userId),
       ]);
       setSessions(sData.filter((s) => s.status === 'completed'));
       setMetrics(mData);
+      setDietDates(dData);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Erro ao carregar evolução.'
@@ -178,7 +187,7 @@ export function ProgressPage() {
   if (loading) return <LoadingState message="Analisando sua evolução..." />;
   if (error) return <ErrorState message={error} onRetry={() => void loadData()} />;
 
-  if (sessions.length === 0 && metrics.length === 0) {
+  if (sessions.length === 0 && metrics.length === 0 && dietDates.length === 0) {
     return (
       <div className="space-y-5">
         <h1 className="text-2xl font-extrabold text-[var(--text-primary)]">
@@ -265,7 +274,7 @@ export function ProgressPage() {
         </div>
       )}
 
-      <section className="grid grid-cols-3 gap-3">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <ProgressStat
           label="Frequência"
           value={summary.count}
@@ -283,6 +292,26 @@ export function ProgressPage() {
           value={summary.avgMin}
           unit="min"
           icon={<Clock className="h-4 w-4" aria-hidden="true" />}
+        />
+        <ProgressStat
+          label="Treino sem erro"
+          value={new Set(filteredSessions.map((s) => localDayKey(s.completed_at ?? s.started_at))).size}
+          unit="dias"
+          icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+        />
+        <ProgressStat
+          label="Dieta sem erro"
+          value={dietDates.filter((date) => {
+            const ms = new Date(`${date}T12:00:00`).getTime(); const now = Date.now();
+            if (period === '7d') return now - ms <= 7 * 86400_000;
+            if (period === '30d') return now - ms <= 30 * 86400_000;
+            if (period === '90d') return now - ms <= 90 * 86400_000;
+            if (customStart && ms < new Date(customStart).getTime()) return false;
+            if (customEnd && ms > new Date(customEnd).getTime() + 86400_000 - 1) return false;
+            return true;
+          }).length}
+          unit="dias"
+          icon={<Utensils className="h-4 w-4" aria-hidden="true" />}
         />
       </section>
 

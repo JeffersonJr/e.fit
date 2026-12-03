@@ -39,6 +39,8 @@ import {
 import {
   getPreviousExerciseLoads,
   getWorkoutById,
+  updateWorkout,
+  type CreateWorkoutInput,
   type PreviousExerciseLoad,
 } from '@/services/workoutService';
 import type { SessionSet, WorkoutSession } from '@/types';
@@ -432,6 +434,7 @@ export function ActiveWorkoutPage() {
   } | null>(null);
   const [summaryNotes, setSummaryNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [progressionUndo, setProgressionUndo] = useState<{ workoutId: string; workoutName: string; before: CreateWorkoutInput; changedCount: number; saving: boolean } | null>(null);
   const [summaryImageAction, setSummaryImageAction] = useState<SummaryImageAction | null>(null);
   const [summaryShareMode, setSummaryShareMode] = useState<SummaryShareMode>('photo');
   const [storyPhotoUrl, setStoryPhotoUrl] = useState<string | null>(null);
@@ -651,6 +654,61 @@ export function ActiveWorkoutPage() {
         void recordStreakAction(userId, 'workout').catch((streakError) => {
           showToast({ type: 'error', title: 'Treino salvo; não foi possível atualizar a ofensiva.', description: streakError instanceof Error ? streakError.message : 'Tente novamente mais tarde.' });
         });
+        if (session.workout_id) {
+          try {
+            const workout = await getWorkoutById(userId, session.workout_id);
+            if (workout) {
+              const before: CreateWorkoutInput = {
+                name: workout.name, description: workout.description,
+                estimated_duration_min: workout.estimated_duration_min,
+                source: workout.source, tags: workout.tags,
+                exercises: workout.exercises.map((ex) => ({
+                  exercise_id: ex.exercise_id, exercise_name: ex.exercise_name,
+                  muscle_group: ex.muscle_group, notes: ex.notes,
+                  sets: ex.sets.map((set) => ({
+                    set_type: set.set_type, target_reps: set.target_reps,
+                    target_reps_min: set.target_reps_min ?? null,
+                    target_reps_max: set.target_reps_max ?? null,
+                    target_weight_kg: set.target_weight_kg, rest_seconds: set.rest_seconds,
+                    rpe_target: set.rpe_target, rir_target: set.rir_target ?? null,
+                    tempo_under_tension: set.tempo_under_tension ?? null, notes: set.notes,
+                  })),
+                })),
+              };
+              let changedCount = 0;
+              const exercises = before.exercises.map((exercise, exerciseIndex) => ({
+                ...exercise,
+                sets: exercise.sets.map((prescription, setIndex) => {
+                  const setId = workout.exercises[exerciseIndex]?.sets[setIndex]?.id;
+                  const actual = result.session.sets.find((set) => set.completed && set.workout_set_id === setId);
+                  if (!actual) return prescription;
+                  const min = actual.target_reps_min ?? actual.target_reps_target ?? prescription.target_reps;
+                  const max = actual.target_reps_max ?? actual.target_reps_target ?? prescription.target_reps;
+                  if (actual.actual_reps > max) {
+                    changedCount += 1;
+                    return { ...prescription, target_reps: max, target_reps_min: max, target_reps_max: Math.max(max + 1, actual.actual_reps), target_weight_kg: Math.max(prescription.target_weight_kg, actual.actual_weight_kg) };
+                  }
+                  if (actual.actual_reps < min && actual.actual_weight_kg > 0 && prescription.target_weight_kg > 0) {
+                    changedCount += 1;
+                    const reduced = Math.round((prescription.target_weight_kg * 0.95) * 2) / 2;
+                    return { ...prescription, target_weight_kg: Math.max(0, reduced) };
+                  }
+                  if (actual.actual_weight_kg > prescription.target_weight_kg + 0.01 && actual.actual_reps >= min) {
+                    changedCount += 1;
+                    return { ...prescription, target_weight_kg: actual.actual_weight_kg };
+                  }
+                  return prescription;
+                }),
+              }));
+              if (changedCount > 0) {
+                await updateWorkout(userId, workout.id, { ...before, exercises });
+                setProgressionUndo({ workoutId: workout.id, workoutName: workout.name, before, changedCount, saving: false });
+              }
+            }
+          } catch (progressError) {
+            showToast({ type: 'error', title: 'Treino salvo; ajuste automático não aplicado.', description: progressError instanceof Error ? progressError.message : 'Você pode ajustar a prescrição manualmente.' });
+          }
+        }
       }
       showToast({
         type: 'success',
@@ -665,6 +723,19 @@ export function ActiveWorkoutPage() {
       });
     } finally {
       setFinishing(false);
+    }
+  }
+
+  async function undoProgression() {
+    if (!userId || !progressionUndo || progressionUndo.saving) return;
+    const snapshot = progressionUndo; setProgressionUndo({ ...snapshot, saving: true });
+    try {
+      await updateWorkout(userId, snapshot.workoutId, snapshot.before);
+      setProgressionUndo(null);
+      showToast({ type: 'success', title: 'Prescrição anterior restaurada.' });
+    } catch (cause) {
+      setProgressionUndo({ ...snapshot, saving: false });
+      showToast({ type: 'error', title: 'Não foi possível desfazer o ajuste.', description: cause instanceof Error ? cause.message : 'Tente novamente.' });
     }
   }
 
@@ -904,6 +975,7 @@ export function ActiveWorkoutPage() {
               Prévia local de desenvolvimento · não grava sessão
             </span>
           )}
+          {progressionUndo && <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-left"><p className="text-sm font-bold text-[var(--text-primary)]">Prescrição ajustada para a próxima vez</p><p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{progressionUndo.changedCount} série(s) de “{progressionUndo.workoutName}” ajustadas conforme o resultado. Repetições acima da faixa elevam a meta; carga maior executada pode virar a nova referência; desempenho abaixo do mínimo reduz a carga em 5%.</p><button type="button" disabled={progressionUndo.saving} onClick={() => void undoProgression()} className="touch-target mt-3 rounded-xl border border-[var(--border-subtle)] px-3 text-xs font-bold text-[var(--text-primary)] disabled:opacity-50">{progressionUndo.saving ? 'Restaurando…' : 'Desfazer ajuste'}</button></div>}
 
           <div className="mt-5 text-left">
             {summaryShareMode === 'photo' && (

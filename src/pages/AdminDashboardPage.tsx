@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ShieldCheck, Users, Activity, MessageSquareText, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { friendlyRequestError } from '@/lib/requestErrors';
+import { useAuth } from '@/hooks/useAuth';
 import {
   loadAdminDashboard,
   loadAdminPresence,
   deleteAdminFeedback,
+  deleteAdminUser,
   updateAdminFeedbackStatus,
   type AdminDashboardData,
   type AdminDashboardFilters,
   type AdminFeedbackRow,
+  type AdminUserRow,
 } from '@/services/adminService';
 
 const EMPTY_DATA: AdminDashboardData = { users: [], activity: [], feedback: [] };
@@ -41,6 +44,7 @@ function actionLabel(action: string): string {
 }
 
 export function AdminDashboardPage() {
+  const { userId: adminId } = useAuth();
   const [data, setData] = useState<AdminDashboardData>(EMPTY_DATA);
   const [filters, setFilters] = useState<AdminDashboardFilters>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
@@ -50,7 +54,20 @@ export function AdminDashboardPage() {
   const [statusSaving, setStatusSaving] = useState<string | null>(null);
   const [pendingDeleteFeedback, setPendingDeleteFeedback] = useState<AdminFeedbackRow | null>(null);
   const [feedbackDeleteSaving, setFeedbackDeleteSaving] = useState(false);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<AdminUserRow | null>(null);
+  const [userDeleteSaving, setUserDeleteSaving] = useState(false);
+  const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | 'recent' | 'inactive'>('all');
   const initialLoadStarted = useRef(false);
+
+  const onlineCount = data.users.filter((user) => getPresence(user.last_access_at).online).length;
+  const recentCount = data.users.filter((user) => user.last_access_at && Date.now() - new Date(user.last_access_at).getTime() <= 86_400_000).length;
+  const visibleUsers = data.users.filter((user) => {
+    const last = user.last_access_at ? Date.now() - new Date(user.last_access_at).getTime() : Infinity;
+    if (presenceFilter === 'online') return last <= 180_000;
+    if (presenceFilter === 'recent') return last <= 86_400_000;
+    if (presenceFilter === 'inactive') return last > 86_400_000;
+    return true;
+  });
 
   const fetchData = useCallback(async (nextFilters: AdminDashboardFilters) => {
     setLoading(true);
@@ -153,6 +170,18 @@ export function AdminDashboardPage() {
     }
   }
 
+  async function handleDeleteUser() {
+    if (!pendingDeleteUser || userDeleteSaving) return;
+    const target = pendingDeleteUser; setUserDeleteSaving(true); setError(null);
+    try {
+      const result = await deleteAdminUser(target.id);
+      setData((current) => ({ ...current, users: current.users.filter((user) => user.id !== target.id), activity: current.activity.filter((row) => row.user_id !== target.id), feedback: current.feedback.filter((row) => row.user_id !== target.id) }));
+      setPendingDeleteUser(null);
+      if (result.avatarCleanupFailed) setError('Conta excluída, mas a foto de perfil não pôde ser removida do Storage. Remova-a pelo painel Storage do Supabase.');
+    } catch (cause) { setError(friendlyRequestError(cause, 'Não foi possível excluir a conta.')); }
+    finally { setUserDeleteSaving(false); }
+  }
+
   if (denied) {
     return <section className="efit-surface rounded-3xl border p-6" role="alert"><ShieldCheck className="h-8 w-8 text-amber-500" /><h1 className="mt-3 text-xl font-extrabold">Acesso restrito</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">{error}</p></section>;
   }
@@ -175,6 +204,11 @@ export function AdminDashboardPage() {
           <SummaryCard icon={<MessageSquareText className="h-4 w-4" />} label="Feedbacks" value={data.feedback.length} />
         </div>
 
+        <section className="efit-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" aria-label="Filtro de presença dos usuários">
+          <div><h2 className="text-sm font-extrabold">Presença</h2><p className="text-xs text-[var(--text-secondary)]">{onlineCount} online agora · {recentCount} ativos nas últimas 24 h</p></div>
+          <div className="flex flex-wrap gap-2">{([['all','Todos'],['online','Online'],['recent','Ativos 24 h'],['inactive','Mais antigos']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={presenceFilter===value} onClick={()=>setPresenceFilter(value)} className={`touch-target rounded-full border px-3 text-xs font-bold ${presenceFilter===value?'efit-gradient border-transparent text-zinc-950':'border-[var(--border-subtle)] text-[var(--text-secondary)]'}`}>{label}</button>)}</div>
+        </section>
+
         <section className="efit-surface rounded-3xl border p-4 sm:p-5">
           <h2 className="text-sm font-extrabold">Filtrar atividade e feedback</h2>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -188,7 +222,7 @@ export function AdminDashboardPage() {
 
         <section className="efit-surface rounded-3xl border p-4 sm:p-5">
           <h2 className="text-sm font-extrabold">Usuários cadastrados</h2>
-          {data.users.length === 0 ? <p className="py-5 text-sm text-[var(--text-muted)]">Ainda não há usuários cadastrados.</p> : <div className="mt-3 space-y-2">{data.users.map((user) => { const presence = getPresence(user.last_access_at); return <article key={user.id} className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"><div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><p className="break-words text-sm font-bold">{user.name || 'Sem nome'}</p><p className="break-all text-xs text-[var(--text-muted)]">{user.email || 'Sem e-mail'}</p></div><div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"><span className="inline-flex items-center gap-1.5 text-xs font-semibold"><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${presence.online ? 'bg-emerald-500' : 'bg-[var(--text-muted)]'}`} />{presence.label}</span><span className="text-xs font-semibold">{user.onboarding_done ? 'Onboarding concluído' : 'Onboarding pendente'}</span></div></div><p className="mt-2 break-words text-[11px] text-[var(--text-secondary)]">Cadastro {formatDate(user.created_at)} · {user.active_days} {user.active_days === 1 ? 'dia ativo' : 'dias ativos'}</p></article>; })}</div>}
+          {data.users.length === 0 ? <p className="py-5 text-sm text-[var(--text-muted)]">Ainda não há usuários cadastrados.</p> : visibleUsers.length === 0 ? <p className="py-5 text-sm text-[var(--text-muted)]">Nenhum usuário corresponde a este filtro de presença.</p> : <div className="mt-3 space-y-2">{visibleUsers.map((user) => { const presence = getPresence(user.last_access_at); return <article key={user.id} className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3"><div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><p className="break-words text-sm font-bold">{user.name || 'Sem nome'}</p><p className="break-all text-xs text-[var(--text-muted)]">{user.email || 'Sem e-mail'}</p></div><div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"><span className="inline-flex items-center gap-1.5 text-xs font-semibold"><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${presence.online ? 'bg-emerald-500' : 'bg-[var(--text-muted)]'}`} />{presence.label}</span><span className="text-xs font-semibold">{user.onboarding_done ? 'Onboarding concluído' : 'Onboarding pendente'}</span>{adminId !== user.id && <button type="button" disabled={userDeleteSaving} onClick={()=>setPendingDeleteUser(user)} className="touch-target inline-flex items-center gap-1 rounded-lg px-2 text-xs font-bold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5"/>Excluir conta</button>}</div></div><p className="mt-2 break-words text-[11px] text-[var(--text-secondary)]">Cadastro {formatDate(user.created_at)} · {user.active_days} {user.active_days === 1 ? 'dia ativo' : 'dias ativos'}</p></article>; })}</div>}
         </section>
 
         <section className="efit-surface rounded-3xl border p-4 sm:p-5">
@@ -263,6 +297,7 @@ export function AdminDashboardPage() {
       onConfirm={() => void handleDeleteFeedback()}
       onCancel={() => { if (!feedbackDeleteSaving) setPendingDeleteFeedback(null); }}
     />
+    <ConfirmDialog open={pendingDeleteUser !== null} title="Excluir usuário permanentemente?" description={pendingDeleteUser ? `A conta ${pendingDeleteUser.email || pendingDeleteUser.name || ''} e os dados associados serão removidos. Esta ação não pode ser desfeita. Contas administrativas são protegidas.` : ''} confirmLabel="Excluir conta" loading={userDeleteSaving} onConfirm={()=>void handleDeleteUser()} onCancel={()=>{if(!userDeleteSaving)setPendingDeleteUser(null);}} />
     </>
   );
 }

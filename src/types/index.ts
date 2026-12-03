@@ -37,6 +37,7 @@ export interface Profile {
   height_cm: number | null;
   weight_kg: number | null;
   activity_level: DailyActivityLevel | null;
+  water_goal_ml?: number | null;
   equipment: string[];
   notification_preferences: NotificationPreferences;
   onboarding_done: boolean;

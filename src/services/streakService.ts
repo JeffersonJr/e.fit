@@ -97,6 +97,12 @@ export async function recordStreakAction(userId: string, action: StreakAction): 
       const currentStreak = advanced ? (previous.lastActionDate && dayDistance(previous.lastActionDate, date) === 1 ? previous.currentStreak + 1 : 1) : previous.currentStreak;
       result = { currentStreak, bestStreak: Math.max(previous.bestStreak, currentStreak), lastActionDate: advanced ? date : previous.lastActionDate ?? date, todayCounted: true, advanced };
       localStorage.setItem(storageKey(userId), JSON.stringify({ current_streak: result.currentStreak, best_streak: result.bestStreak, last_action_date: result.lastActionDate }));
+      if (action === 'diet') {
+        const dietKey = `efit-diet-days:${userId}`;
+        let dates: string[] = [];
+        try { dates = JSON.parse(localStorage.getItem(dietKey) ?? '[]') as string[]; } catch { /* limpa valor local inválido */ }
+        localStorage.setItem(dietKey, JSON.stringify(Array.from(new Set([date, ...dates]))));
+      }
     }
     publish(userId, result);
     return result;

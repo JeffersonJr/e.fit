@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Activity, Flame, KeyRound, LoaderCircle, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, Target, Trophy, Upload, UserRound } from 'lucide-react';
+import { Activity, Bell, Clock, Flame, KeyRound, LoaderCircle, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, Target, Trophy, Upload, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AvatarCropDialog } from '@/components/AvatarCropDialog';
@@ -13,6 +13,7 @@ import { isCurrentUserAdmin } from '@/services/adminService';
 import { listSessions } from '@/services/sessionService';
 import { useStreak } from '@/hooks/useStreak';
 import type { ProfileSex, TrainingGoal } from '@/types';
+import { DEFAULT_PUSH_PREFERENCES, loadPushPreferences, savePushPreferences, type PushPreferences } from '@/services/pushService';
 
 export function ProfilePage() {
   const {
@@ -57,6 +58,11 @@ export function ProfilePage() {
   const [activityBusy, setActivityBusy] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activity, setActivity] = useState<{ completedCount: number; recentCount: number; lastWorkoutAt: string | null }>({ completedCount: 0, recentCount: 0, lastWorkoutAt: null });
+  const [pushDraft, setPushDraft] = useState<PushPreferences>(DEFAULT_PUSH_PREFERENCES);
+  const [pushLoading, setPushLoading] = useState(Boolean(userId));
+  const [pushSaving, setPushSaving] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
   const { streak, loading: streakLoading, error: streakError, refresh: refreshStreak } = useStreak(userId);
   const nameSubmitLock = useRef(false);
 
@@ -90,6 +96,16 @@ export function ProfilePage() {
   }, [userId]);
 
   useEffect(() => { void loadActivity(); }, [loadActivity]);
+
+  useEffect(() => {
+    let active = true;
+    if (!userId || isLocalFallback) { setPushLoading(false); return () => { active = false; }; }
+    setPushLoading(true);
+    void loadPushPreferences(userId).then((preferences) => { if (active) setPushDraft(preferences); })
+      .catch((error) => { if (active) setPushError(friendlyRequestError(error, 'Não foi possível carregar as preferências de notificações.')); })
+      .finally(() => { if (active) setPushLoading(false); });
+    return () => { active = false; };
+  }, [userId, isLocalFallback]);
 
   async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -132,6 +148,20 @@ export function ProfilePage() {
     } catch (error) {
       setGoalError(friendlyRequestError(error, 'Não foi possível salvar seu objetivo.'));
     } finally { setGoalBusy(false); }
+  }
+
+  async function handlePushSave(event: FormEvent) {
+    event.preventDefault();
+    if (!userId || !canManageAuth || pushSaving) return;
+    setPushSaving(true); setPushError(null); setPushMessage(null);
+    try {
+      const next = { ...pushDraft, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' };
+      await savePushPreferences(userId, next);
+      setPushDraft(next);
+      setPushMessage('Preferências de notificações salvas neste dispositivo.');
+    } catch (error) {
+      setPushError(friendlyRequestError(error, 'Não foi possível configurar as notificações. Verifique as permissões do aparelho e tente novamente.'));
+    } finally { setPushSaving(false); }
   }
 
   useEffect(() => {
@@ -481,6 +511,28 @@ export function ProfilePage() {
             </button>
           ))}
         </div>
+      </section>
+
+      <section className="efit-surface space-y-4 rounded-3xl border p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600"><Bell className="h-5 w-5" aria-hidden="true" /></span>
+          <div><h2 className="text-sm font-extrabold text-[var(--text-primary)]">Notificações</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Escolha lembretes diários e avisos de retorno. O horário segue o fuso deste dispositivo ({pushDraft.timezone}).</p></div>
+        </div>
+        {pushLoading ? <p role="status" className="text-sm text-[var(--text-secondary)]">Carregando preferências…</p> : canManageAuth ? <form onSubmit={(event) => void handlePushSave(event)} className="space-y-3">
+          <label className="flex items-start gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3">
+            <input type="checkbox" checked={pushDraft.reminders_enabled} disabled={pushSaving} onChange={(event) => setPushDraft((value) => ({ ...value, reminders_enabled: event.target.checked }))} className="mt-1 h-4 w-4 accent-emerald-500" />
+            <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-[var(--text-primary)]">Lembrete diário</span><span className="mt-0.5 block text-xs text-[var(--text-secondary)]">Receba um lembrete se ainda não houve atividade hoje.</span></span>
+            <span className="flex items-center gap-2 text-xs text-[var(--text-secondary)]"><Clock className="h-4 w-4" aria-hidden="true" /><input aria-label="Horário do lembrete" type="time" value={pushDraft.reminder_time} disabled={pushSaving || !pushDraft.reminders_enabled} onChange={(event) => setPushDraft((value) => ({ ...value, reminder_time: event.target.value }))} className="touch-target w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[var(--text-primary)] disabled:opacity-50" /></span>
+          </label>
+          <label className="flex items-start gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3">
+            <input type="checkbox" checked={pushDraft.inactivity_enabled} disabled={pushSaving} onChange={(event) => setPushDraft((value) => ({ ...value, inactivity_enabled: event.target.checked }))} className="mt-1 h-4 w-4 accent-emerald-500" />
+            <span><span className="block text-sm font-bold text-[var(--text-primary)]">Avisos de inatividade</span><span className="mt-0.5 block text-xs text-[var(--text-secondary)]">No 4º, 8º e 14º dia sem atividade válida. Cada marco é enviado uma vez por período.</span></span>
+          </label>
+          {pushError && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-300">{pushError}</p>}
+          {pushMessage && <p role="status" className="rounded-xl bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">{pushMessage}</p>}
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">O navegador ou aparelho pedirá permissão na primeira ativação. No Android/iOS, o envio também depende da configuração Firebase/APNs do app; no navegador, o endereço precisa usar HTTPS.</p>
+          <button type="submit" disabled={pushSaving} className="touch-target inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] disabled:opacity-50">{pushSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}{pushSaving ? 'Salvando…' : 'Salvar notificações'}</button>
+        </form> : <p className="rounded-xl bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-secondary)]">Entre com uma conta sincronizada para configurar notificações e salvar essas preferências.</p>}
       </section>
 
       <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">

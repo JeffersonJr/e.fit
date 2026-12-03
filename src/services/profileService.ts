@@ -143,6 +143,21 @@ export async function updateProfileGoal(userId: string, goal: TrainingGoal | nul
   if (!data) throw new Error('Não foi possível atualizar seu objetivo. Confira sua sessão e tente novamente.');
 }
 
+export async function updateProfileWaterGoal(userId: string, waterGoalMl: number): Promise<void> {
+  if (!Number.isInteger(waterGoalMl) || waterGoalMl < 250 || waterGoalMl > 10000) {
+    throw new Error('A meta de água deve ficar entre 250 ml e 10.000 ml.');
+  }
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    writeLocalUserData(userId, { ...store, profile: { ...store.profile, water_goal_ml: waterGoalMl, updated_at: new Date().toISOString() } });
+    return;
+  }
+  await assertCurrentSupabaseUser(userId);
+  const { data, error } = await supabase.from('profiles').update({ water_goal_ml: waterGoalMl }).eq('id', userId).select('id').maybeSingle();
+  if (error) throwProfileRequestError(error);
+  if (!data) throw new Error('Não foi possível atualizar sua meta de água. Confira seu perfil e tente novamente.');
+}
+
 export async function updateProfileName(userId: string, rawName: string): Promise<Profile> {
   const name = rawName.trim();
   if (!name || name.length > 80) {

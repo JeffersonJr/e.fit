@@ -32,6 +32,7 @@ import type { WeeklyRoutine, Workout, WorkoutSession } from '@/types';
 import { useStreak } from '@/hooks/useStreak';
 import { recordStreakAction } from '@/services/streakService';
 import { useToast } from '@/hooks/useToast';
+import { WaterIntakeWidget } from '@/components/WaterIntakeWidget';
 
 const LEVEL_LABELS = {
   beginner: 'Iniciante',
@@ -319,6 +320,8 @@ export function DashboardPage() {
         </div>
       </section>
 
+      <WaterIntakeWidget />
+
       {/* Indicadores da semana + sequência */}
       <section aria-label="Indicadores da semana" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <ProgressStat
@@ -341,7 +344,7 @@ export function DashboardPage() {
         <div className="efit-surface min-h-24 rounded-2xl border p-3 sm:p-4" aria-label="Ofensiva atual e recorde">
           <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><Flame className="h-4 w-4 fill-orange-500/20 text-orange-500" aria-hidden="true" />Ofensiva atual</div>
           <p className="tabular-nums mt-1 text-2xl font-extrabold text-[var(--text-primary)]">{streakLoading ? '…' : `${streakDays} ${streakDays === 1 ? 'dia' : 'dias'}`}</p>
-          {streakError ? <div className="flex items-center justify-between gap-1 text-[11px] text-red-500"><span>Falha ao carregar ofensiva.</span><button type="button" onClick={() => void refreshStreak()} className="font-bold underline">Tentar</button></div> : <p className="text-[11px] text-[var(--text-muted)]">Recorde: {streak.bestStreak} {streak.bestStreak === 1 ? 'dia' : 'dias'}</p>}
+          {streakError ? <div className="flex items-center justify-between gap-1 text-[11px] text-red-500"><span>Falha ao carregar ofensiva.</span><button type="button" onClick={() => void refreshStreak()} className="font-bold underline">Tentar</button></div> : <><p className="text-[11px] text-[var(--text-muted)]">Recorde: {streak.bestStreak} {streak.bestStreak === 1 ? 'dia' : 'dias'}</p><p className={`mt-1 text-[11px] font-semibold ${streak.todayCounted ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}`}>{streakLoading ? 'Verificando ação de hoje…' : streak.todayCounted ? '✓ Ação de hoje confirmada' : 'Abra sua rotina e registre uma ação de hoje.'}</p></>}
         </div>
       </section>
 

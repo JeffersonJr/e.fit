@@ -103,6 +103,29 @@ export async function deleteAdminFeedback(feedbackId: string): Promise<void> {
   if (error) throw error;
 }
 
+export async function deleteAdminUser(userId: string): Promise<{ avatarCleanupFailed: boolean }> {
+  if (!supabase) throw new Error('O painel exige uma sessão Supabase autenticada.');
+  const { error } = await supabase.rpc('admin_delete_user', { p_user_id: userId });
+  if (error) throw error;
+  try {
+    const paths: string[] = [];
+    for (let offset = 0; ; offset += 100) {
+      const { data, error: listError } = await supabase.storage.from('avatars').list(userId, { limit: 100, offset });
+      if (listError) throw listError;
+      paths.push(...(data ?? []).filter((file) => file.name).map((file) => `${userId}/${file.name}`));
+      if (!data || data.length < 100) break;
+    }
+    if (paths.length) {
+      const { error: removeError } = await supabase.storage.from('avatars').remove(paths);
+      if (removeError) throw removeError;
+    }
+    return { avatarCleanupFailed: false };
+  } catch {
+    // A conta já foi excluída; não fazemos DELETE direto em storage.objects.
+    return { avatarCleanupFailed: true };
+  }
+}
+
 export async function loadAdminPresence(): Promise<AdminPresenceRow[]> {
   if (!supabase) throw new Error('O painel exige uma sessão Supabase autenticada.');
   const { data, error } = await supabase.rpc('admin_user_presence');

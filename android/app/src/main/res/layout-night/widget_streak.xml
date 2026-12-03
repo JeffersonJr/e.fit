@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_streak_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:background="@drawable/widget_streak_background">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="e.fit · OFENSIVA" android:textColor="#91F2C7" android:textSize="12sp" android:textStyle="bold" />
+    <TextView android:id="@+id/widget_streak_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="🔥 0 dias" android:textColor="#FFFFFF" android:textSize="24sp" android:textStyle="bold" />
+    <TextView android:id="@+id/widget_streak_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:maxLines="2" android:text="Abra o e.fit e registre sua ação de hoje" android:textColor="#D4DDE7" android:textSize="12sp" />
+</LinearLayout>
