@@ -44,9 +44,6 @@ export function CreateAiHubPage() {
           </Link>
         ))}
       </div>
-      <aside className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4 text-sm text-[var(--text-secondary)]">
-        <strong className="text-[var(--text-primary)]">Como funciona:</strong> no momento, as sugestões são montadas localmente com regras do app e referências nutricionais embutidas. Não há envio dos seus dados a um modelo externo.
-      </aside>
     </main>
   );
 }
