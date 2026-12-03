@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  LoaderCircle,
   RefreshCw,
   Save,
   Sparkles,
@@ -13,7 +14,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import {
-  generateAiWorkoutPreview,
+  generateAiWorkoutRoutine,
   regenerateSingleExercise,
   type AiGeneratedWorkout,
   type AiGoal,
@@ -83,6 +84,10 @@ export function CreateAiWorkoutPage() {
   });
 
   const [preview, setPreview] = useState<AiGeneratedWorkout | null>(null);
+  const [previewPlans, setPreviewPlans] = useState<AiGeneratedWorkout[]>([]);
+  const [activePlanIndex, setActivePlanIndex] = useState(0);
+  const [scheduleMode, setScheduleMode] = useState<'single' | 'weekly'>('weekly');
+  const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
 
   function toggleEquipment(item: string) {
@@ -113,9 +118,26 @@ export function CreateAiWorkoutPage() {
   }
 
   function handleGenerate() {
-    const generated = generateAiWorkoutPreview(params);
-    setPreview(generated);
-    setStep('preview');
+    if (generating) return;
+    setGenerating(true);
+    window.setTimeout(() => {
+      try {
+        const generated = generateAiWorkoutRoutine(params, { mode: scheduleMode, daysPerWeek: params.daysPerWeek });
+        setPreviewPlans(generated);
+        setActivePlanIndex(0);
+        setPreview(generated[0] ?? null);
+        setStep('preview');
+      } catch (error) {
+        showToast({ type: 'error', title: 'Não foi possível gerar a rotina', description: error instanceof Error ? error.message : 'Tente novamente.' });
+      } finally {
+        setGenerating(false);
+      }
+    }, 80);
+  }
+
+  function updatePreview(next: AiGeneratedWorkout) {
+    setPreview(next);
+    setPreviewPlans((current) => current.map((plan, index) => index === activePlanIndex ? next : plan));
   }
 
   function handleRegenerateExercise(idx: number) {
@@ -124,7 +146,7 @@ export function CreateAiWorkoutPage() {
     const nextExercises = preview.exercises.map((ex, i) =>
       i === idx ? replacement : ex
     );
-    setPreview({
+    updatePreview({
       ...preview,
       tags: Array.from(new Set(nextExercises.map((e) => e.muscle_group))),
       exercises: nextExercises,
@@ -133,19 +155,19 @@ export function CreateAiWorkoutPage() {
   }
 
   function handleRegenerateAll() {
-    // Rotaciona sutilmente foco/ordem ou regenera sessão inteira
-    const generated = generateAiWorkoutPreview(params);
-    setPreview(generated);
-    showToast({ type: 'info', title: 'Sessão regenerada!' });
+    const generated = generateAiWorkoutRoutine(params, { mode: scheduleMode, daysPerWeek: params.daysPerWeek, variationOffset: activePlanIndex + 1 });
+    setPreviewPlans(generated);
+    setPreview(generated[activePlanIndex] ?? generated[0] ?? null);
+    showToast({ type: 'info', title: 'Rotina regenerada!' });
   }
 
   async function handleConfirmAndSave() {
     if (!userId || !preview || saving) return;
-    if (!preview.name.trim()) {
+    if (previewPlans.some((plan) => !plan.name.trim())) {
       showToast({ type: 'error', title: 'Informe um nome para o treino.' });
       return;
     }
-    for (const exercise of preview.exercises) {
+    for (const exercise of previewPlans.flatMap((plan) => plan.exercises)) {
       for (let index = 0; index < exercise.sets.length; index += 1) {
         const set = exercise.sets[index];
         const hasRange = set.target_reps_min != null || set.target_reps_max != null;
@@ -157,38 +179,31 @@ export function CreateAiWorkoutPage() {
     }
 
     setSaving(true);
+    let savedCount = 0;
+    const savedIds: string[] = [];
     try {
-      const saved = await createWorkout(userId, {
-        name: preview.name.trim(),
-        description: preview.description.trim() || null,
-        estimated_duration_min: preview.estimated_duration_min,
-        source: 'ai',
-        tags: preview.tags,
-        exercises: preview.exercises.map((ex) => ({
-          exercise_name: ex.exercise_name,
-          muscle_group: ex.muscle_group,
-          notes: ex.rationale,
-          sets: ex.sets.map((s) => ({
-            set_type: s.set_type,
-            target_reps: s.target_reps_min ?? s.target_reps,
-            target_reps_min: s.target_reps_min ?? null,
-            target_reps_max: s.target_reps_max ?? null,
-            target_weight_kg: s.target_weight_kg,
-            rest_seconds: s.rest_seconds,
-            rpe_target: s.rpe_target,
+      for (const plan of previewPlans) {
+        const saved = await createWorkout(userId, {
+          name: plan.name.trim(), description: plan.description.trim() || null,
+          estimated_duration_min: plan.estimated_duration_min, source: 'ai', tags: plan.tags,
+          exercises: plan.exercises.map((ex) => ({
+            exercise_name: ex.exercise_name, muscle_group: ex.muscle_group, notes: ex.rationale,
+            sets: ex.sets.map((s) => ({ set_type: s.set_type, target_reps: s.target_reps_min ?? s.target_reps, target_reps_min: s.target_reps_min ?? null, target_reps_max: s.target_reps_max ?? null, target_weight_kg: s.target_weight_kg, rest_seconds: s.rest_seconds, rpe_target: s.rpe_target })),
           })),
-        })),
-      });
+        });
+        savedIds.push(saved.id);
+        savedCount += 1;
+      }
       showToast({
         type: 'success',
-        title: 'Treino com IA salvo!',
-        description: `"${saved.name}" pronto para treinar.`,
+        title: scheduleMode === 'single' ? 'Treino salvo!' : 'Rotina semanal salva!',
+        description: `${savedCount} ${savedCount === 1 ? 'treino está' : 'treinos estão'} prontos para sua semana.`,
       });
-      navigate(`/workout/${saved.id}`, { replace: true });
+      navigate(scheduleMode === 'single' ? `/workout/${savedIds[0]}` : '/workouts', { replace: true });
     } catch (err) {
       showToast({
         type: 'error',
-        title: 'Erro ao salvar treino',
+        title: savedCount > 0 ? `${savedCount} de ${previewPlans.length} treinos salvos` : 'Erro ao salvar treino',
         description: err instanceof Error ? err.message : 'Tente novamente.',
       });
     } finally {
@@ -291,6 +306,7 @@ export function CreateAiWorkoutPage() {
                 );
               })}
             </div>
+
           </div>
 
           <div className="flex justify-end">
@@ -401,8 +417,17 @@ export function CreateAiWorkoutPage() {
           </div>
 
           <div>
+            <p className="mb-2 text-xs font-bold text-[var(--text-secondary)]">Formato da criação</p>
+            <div className="grid grid-cols-2 gap-2">
+              {([['weekly', 'Rotina semanal'], ['single', 'Treino avulso']] as const).map(([value, label]) => (
+                <button key={value} type="button" onClick={() => setScheduleMode(value)} className={`touch-target rounded-xl border px-3 text-sm font-bold ${scheduleMode === value ? 'efit-gradient border-transparent text-zinc-950' : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+
+          {scheduleMode === 'weekly' && <div>
             <p className="mb-2 text-xs font-bold text-[var(--text-secondary)]">
-              Dias por semana
+              Treinos por semana
             </p>
             <div className="grid grid-cols-5 gap-2">
               {[2, 3, 4, 5, 6].map((days) => {
@@ -423,7 +448,7 @@ export function CreateAiWorkoutPage() {
                 );
               })}
             </div>
-          </div>
+          </div>}
 
           <div>
             <p className="mb-2 text-xs font-bold text-[var(--text-secondary)]">
@@ -537,10 +562,11 @@ export function CreateAiWorkoutPage() {
             <button
               type="button"
               onClick={handleGenerate}
-              className="touch-target efit-gradient inline-flex items-center gap-2 rounded-xl px-5 text-sm font-bold text-zinc-950 shadow-md"
+              disabled={generating}
+              className="touch-target efit-gradient inline-flex items-center gap-2 rounded-xl px-5 text-sm font-bold text-zinc-950 shadow-md disabled:opacity-60"
             >
-              <Wand2 className="h-4 w-4" aria-hidden="true" />
-              Gerar Treino com IA
+              {generating ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Wand2 className="h-4 w-4" aria-hidden="true" />}
+              {generating ? 'Gerando…' : scheduleMode === 'single' ? 'Gerar treino avulso' : `Gerar rotina de ${params.daysPerWeek} dias`}
             </button>
           </div>
         </section>
@@ -560,9 +586,15 @@ export function CreateAiWorkoutPage() {
                 className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--text-primary)] hover:border-emerald-500/40"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Regenerar sessão
+                {previewPlans.length > 1 ? 'Regenerar rotina' : 'Regenerar sessão'}
               </button>
             </div>
+
+            {previewPlans.length > 1 && <div className="space-y-2">
+              <p className="text-xs font-bold text-[var(--text-secondary)]">Prévia dos {previewPlans.length} treinos da semana</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">{previewPlans.map((plan, index) => <button key={`${plan.name}-${index}`} type="button" onClick={() => { setActivePlanIndex(index); setPreview(plan); }} className={`touch-target shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${activePlanIndex === index ? 'efit-gradient border-transparent text-zinc-950' : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'}`}>Dia {index + 1}</button>)}</div>
+              <p className="text-xs text-[var(--text-muted)]">Navegue pelos dias para conferir e editar cada sessão antes de salvar.</p>
+            </div>}
 
             <div>
               <label className="mb-1 block text-xs font-bold text-[var(--text-muted)]">
@@ -572,7 +604,7 @@ export function CreateAiWorkoutPage() {
                 type="text"
                 value={preview.name}
                 onChange={(e) =>
-                  setPreview({ ...preview, name: e.target.value })
+                  updatePreview({ ...preview, name: e.target.value })
                 }
                 className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-sm font-bold text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none"
               />
@@ -586,7 +618,7 @@ export function CreateAiWorkoutPage() {
                 type="text"
                 value={preview.description}
                 onChange={(e) =>
-                  setPreview({ ...preview, description: e.target.value })
+                  updatePreview({ ...preview, description: e.target.value })
                 }
                 className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-xs text-[var(--text-primary)] focus:border-emerald-500 focus:outline-none"
               />
@@ -644,7 +676,7 @@ export function CreateAiWorkoutPage() {
                             set.target_reps_min = set.target_reps;
                             set.target_reps_max = set.target_reps + 2;
                           }
-                          setPreview({ ...preview, exercises: nextEx });
+                          updatePreview({ ...preview, exercises: nextEx });
                         }} className="mb-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                           {s.target_reps_min != null && s.target_reps_max != null ? 'Faixa ativada' : 'Usar faixa'}
                         </button>
@@ -654,12 +686,12 @@ export function CreateAiWorkoutPage() {
                               const nextEx = [...preview.exercises];
                               nextEx[idx].sets[sIdx].target_reps_min = Number(e.target.value) || 0;
                               nextEx[idx].sets[sIdx].target_reps = Number(e.target.value) || 0;
-                              setPreview({ ...preview, exercises: nextEx });
+                              updatePreview({ ...preview, exercises: nextEx });
                             }} className="h-8 min-w-0 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-bold" />
                             <input type="number" min={1} aria-label={`Máximo de repetições da série ${sIdx + 1}`} value={s.target_reps_max} onChange={(e) => {
                               const nextEx = [...preview.exercises];
                               nextEx[idx].sets[sIdx].target_reps_max = Number(e.target.value) || 0;
-                              setPreview({ ...preview, exercises: nextEx });
+                              updatePreview({ ...preview, exercises: nextEx });
                             }} className="h-8 min-w-0 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 font-bold" />
                           </div>
                         ) : (
@@ -668,7 +700,7 @@ export function CreateAiWorkoutPage() {
                             <input type="number" min={1} value={s.target_reps} onChange={(e) => {
                               const nextEx = [...preview.exercises];
                               nextEx[idx].sets[sIdx].target_reps = Math.max(1, Number(e.target.value) || 1);
-                              setPreview({ ...preview, exercises: nextEx });
+                              updatePreview({ ...preview, exercises: nextEx });
                             }} className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-bold" />
                           </label>
                         )}
@@ -686,7 +718,7 @@ export function CreateAiWorkoutPage() {
                               0,
                               Number(e.target.value) || 0
                             );
-                            setPreview({ ...preview, exercises: nextEx });
+                            updatePreview({ ...preview, exercises: nextEx });
                           }}
                           className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 font-bold"
                         />
@@ -716,7 +748,7 @@ export function CreateAiWorkoutPage() {
               className="touch-target efit-gradient inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-zinc-950 shadow-lg disabled:opacity-50"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
-              {saving ? 'Salvando...' : 'Confirmar e Salvar Treino'}
+              {saving ? 'Salvando...' : previewPlans.length > 1 ? `Salvar ${previewPlans.length} treinos` : 'Confirmar e Salvar Treino'}
             </button>
           </div>
         </section>

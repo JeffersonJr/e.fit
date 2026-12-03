@@ -24,7 +24,9 @@ export interface DietTriage {
 export interface CombinedTrainingTriage {
   goal: 'hypertrophy' | 'strength' | 'endurance' | 'fat_loss' | 'beginner_basics';
   focus: 'Peito' | 'Costas' | 'Ombros' | 'Braços' | 'Quadríceps' | 'Posterior' | 'Glúteos' | 'Full Body';
+  secondaryFocus: 'Peito' | 'Costas' | 'Ombros' | 'Braços' | 'Quadríceps' | 'Posterior' | 'Glúteos' | 'Full Body';
   level: TrainingLevel;
+  scheduleMode: 'single' | 'weekly';
   daysPerWeek: number;
   durationMin: 30 | 45 | 60 | 75;
   equipment: string[];

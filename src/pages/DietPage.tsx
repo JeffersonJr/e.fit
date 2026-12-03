@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Copy,
   Edit3,
+  Flame,
   Plus,
   Save,
   ShoppingCart,
@@ -41,6 +42,8 @@ import { getShoppingChecklistErrorMessage, loadShoppingChecklist, saveShoppingCh
 import { getWeeklyRoutine } from '@/services/routineService';
 import type { Diet, IngredientUnit } from '@/types';
 import type { NutritionFood } from '@/data/nutritionLibrary';
+import { recordStreakAction } from '@/services/streakService';
+import { useStreak } from '@/hooks/useStreak';
 
 interface EditableVariant {
   localId: string;
@@ -237,6 +240,8 @@ export function DietPage() {
   const navigate = useNavigate();
   const { userId } = useAuth();
   const { showToast } = useToast();
+  const { streak, loading: streakLoading, error: streakError, refresh: refreshStreak } = useStreak(userId);
+  const [streakActionSaving, setStreakActionSaving] = useState(false);
 
   const [diet, setDiet] = useState<Diet | null>(null);
   const [loading, setLoading] = useState(true);
@@ -262,6 +267,17 @@ export function DietPage() {
   const [rawConversionFactors, setRawConversionFactors] = useState<Record<string, number>>({});
   const [packagePlans, setPackagePlans] = useState<Record<string, { unitsPerPackage: number; packageCount: number | null }>>({});
   const [savingChecklist, setSavingChecklist] = useState(false);
+
+  async function registerDietInteraction() {
+    if (!userId || streakActionSaving || streak.todayCounted) return;
+    setStreakActionSaving(true);
+    try {
+      const saved = await recordStreakAction(userId, 'diet');
+      showToast({ type: 'success', title: saved.advanced ? 'Dieta registrada · +1 dia!' : 'Ação de hoje já registrada', description: 'Um cuidado consciente com sua rotina alimentar conta.' });
+    } catch (cause) {
+      showToast({ type: 'error', title: 'Não foi possível registrar a ação de hoje', description: cause instanceof Error ? cause.message : 'Tente novamente.' });
+    } finally { setStreakActionSaving(false); }
+  }
 
   // Editor de dieta
   const [editing, setEditing] = useState(false);
@@ -1516,6 +1532,11 @@ export function DietPage() {
           informativo e <strong>devem ser validadas por nutricionista</strong>.
         </p>
       </div>
+
+      <section className="efit-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" aria-label="Ação de consistência alimentar">
+        <div className="flex items-center gap-3"><Flame className="h-5 w-5 shrink-0 fill-orange-500/20 text-orange-500" /><div><p className="text-sm font-bold text-[var(--text-primary)]">Dieta de hoje</p><p className="text-xs text-[var(--text-secondary)]">Registre sua consulta/interação para contar como ação real na ofensiva.</p></div></div>
+        {streakError ? <button type="button" onClick={() => void refreshStreak()} className="touch-target text-xs font-bold text-red-500 underline">Erro ao carregar · tentar</button> : streak.todayCounted ? <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Ação de hoje contabilizada</span> : <button type="button" disabled={streakLoading || streakActionSaving} onClick={() => void registerDietInteraction()} className="touch-target rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 text-xs font-bold text-orange-600 disabled:opacity-50 dark:text-orange-300">{streakActionSaving ? 'Registrando…' : 'Registrar dieta de hoje'}</button>}
+      </section>
 
       {/* Resumo diário de calorias e macros */}
       <section className="grid grid-cols-4 gap-2">

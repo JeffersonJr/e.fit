@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import type { DailyActivityLevel, Profile, ProfileSex, TrainingLevel } from '@/types';
+import type { DailyActivityLevel, Profile, ProfileSex, TrainingGoal, TrainingLevel } from '@/types';
 import { readLocalUserData, writeLocalUserData } from './localStore';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -131,6 +131,18 @@ export async function updateProfileSex(
   if (!data) throw new Error('Perfil não encontrado ou sem permissão para atualizar.');
 }
 
+export async function updateProfileGoal(userId: string, goal: TrainingGoal | null): Promise<void> {
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    writeLocalUserData(userId, { ...store, profile: { ...store.profile, goal, updated_at: new Date().toISOString() } });
+    return;
+  }
+  await assertCurrentSupabaseUser(userId);
+  const { data, error } = await supabase.from('profiles').upsert({ id: userId, goal }, { onConflict: 'id' }).select('id').maybeSingle();
+  if (error) throwProfileRequestError(error);
+  if (!data) throw new Error('Não foi possível atualizar seu objetivo. Confira sua sessão e tente novamente.');
+}
+
 export async function updateProfileName(userId: string, rawName: string): Promise<Profile> {
   const name = rawName.trim();
   if (!name || name.length > 80) {
@@ -156,6 +168,42 @@ export async function updateProfileName(userId: string, rawName: string): Promis
     .single();
   if (error) throwProfileRequestError(error);
   return data as Profile;
+}
+
+export async function updateProfileAvatar(userId: string, file: File): Promise<string> {
+  const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!acceptedTypes.includes(file.type)) throw new Error('Use uma imagem JPG, PNG ou WebP.');
+  if (file.size > 5 * 1024 * 1024) throw new Error('A imagem deve ter no máximo 5 MB.');
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Não foi possível ler a imagem.'));
+      reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+      reader.readAsDataURL(file);
+    });
+    writeLocalUserData(userId, { ...store, profile: { ...store.profile, avatar_url: dataUrl, updated_at: new Date().toISOString() } });
+    return dataUrl;
+  }
+
+  await assertCurrentSupabaseUser(userId);
+  const extension = file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/png' ? 'png' : 'webp';
+  const objectPath = `${userId}/${crypto.randomUUID()}.${extension}`;
+  const { error: uploadError } = await supabase.storage.from('avatars').upload(objectPath, file, {
+    contentType: file.type,
+    cacheControl: '3600',
+    upsert: false,
+  });
+  if (uploadError) throw uploadError;
+
+  const publicUrl = supabase.storage.from('avatars').getPublicUrl(objectPath).data.publicUrl;
+  const { data, error } = await supabase.from('profiles').update({ avatar_url: publicUrl }).eq('id', userId).select('id').maybeSingle();
+  if (error || !data) {
+    await supabase.storage.from('avatars').remove([objectPath]);
+    if (error) throwProfileRequestError(error);
+    throw new Error('Perfil não encontrado ou sem permissão para atualizar a foto.');
+  }
+  return publicUrl;
 }
 
 export async function syncOnboardingCompletion(

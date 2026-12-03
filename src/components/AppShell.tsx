@@ -17,6 +17,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
+import { StreakCelebration } from './StreakCelebration';
 
 const PRIMARY_NAV = [
   { to: '/app', label: 'Início', icon: Home, end: true },
@@ -42,6 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      <StreakCelebration />
       {/* Sidebar Desktop (>= 768px) */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] md:flex">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">

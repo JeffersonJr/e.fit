@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertCircle,
   CalendarDays,
   CheckCircle2,
@@ -28,6 +29,9 @@ import {
 import { listSessions } from '@/services/sessionService';
 import { listWorkouts } from '@/services/workoutService';
 import type { WeeklyRoutine, Workout, WorkoutSession } from '@/types';
+import { useStreak } from '@/hooks/useStreak';
+import { recordStreakAction } from '@/services/streakService';
+import { useToast } from '@/hooks/useToast';
 
 const LEVEL_LABELS = {
   beginner: 'Iniciante',
@@ -56,11 +60,14 @@ function toDayKey(date: Date | string): string {
 
 export function DashboardPage() {
   const { userId, profile, onboardingDone } = useAuth();
+  const { streak, loading: streakLoading, error: streakError, refresh: refreshStreak } = useStreak(userId);
+  const { showToast } = useToast();
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [routines, setRoutines] = useState<WeeklyRoutine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [restSaving, setRestSaving] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!userId) return;
@@ -123,24 +130,19 @@ export function DashboardPage() {
     };
   }, [completedSessions]);
 
-  const streakDays = useMemo(() => {
-    const uniqueDays = new Set(
-      completedSessions.map((s) => toDayKey(s.completed_at ?? s.started_at))
-    );
-    let streak = 0;
-    const cursor = new Date();
-    cursor.setHours(0, 0, 0, 0);
+  const streakDays = streak.currentStreak;
 
-    // Se hoje ainda não concluiu, verifica se ontem teve treino para manter streak ativo
-    if (!uniqueDays.has(toDayKey(cursor))) {
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    while (uniqueDays.has(toDayKey(cursor))) {
-      streak += 1;
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    return streak;
-  }, [completedSessions]);
+  async function confirmRestDay() {
+    if (!userId || restSaving || streak.todayCounted) return;
+    setRestSaving(true);
+    try {
+      const saved = await recordStreakAction(userId, 'rest');
+      showToast({ type: 'success', title: saved.advanced ? 'Descanso registrado · +1 dia!' : 'Ação de hoje já registrada', description: 'Recuperação também faz parte da sua consistência.' });
+    } catch (cause) {
+      showToast({ type: 'error', title: 'Não foi possível registrar o descanso', description: cause instanceof Error ? cause.message : 'Tente novamente.' });
+      void refreshStreak();
+    } finally { setRestSaving(false); }
+  }
 
   const dayStatus = useMemo(() => {
     const todayIdx = getTodayWeekdayIndex();
@@ -206,6 +208,17 @@ export function DashboardPage() {
       }
     }
 
+    const todayOtherActivity = todayRoutines.find((routine) => routine.routine_type !== 'rest' && routine.routine_type !== 'workout');
+    if (todayOtherActivity) {
+      const label = todayOtherActivity.label ?? (todayOtherActivity.routine_type === 'cardio' ? 'Cardio' : todayOtherActivity.routine_type === 'mobility' ? 'Mobilidade' : 'Avaliação');
+      return {
+        kind: 'routine' as const,
+        badge: `Atividade de hoje · ${WEEKDAY_NAMES[todayIdx]}`,
+        message: `${label} previsto para hoje. Registre uma ação válida na dieta para manter sua ofensiva.`,
+        ctaWorkout: null,
+      };
+    }
+
     return {
       kind: 'rest' as const,
       badge: 'Dia de descanso',
@@ -214,6 +227,9 @@ export function DashboardPage() {
       ctaWorkout: workouts[0] ?? null,
     };
   }, [completedSessions, routines, workouts]);
+
+  const todayRoutineEntries = routines.filter((routine) => routine.weekday === getTodayWeekdayIndex());
+  const isRestDay = todayRoutineEntries.length === 0 || todayRoutineEntries.every((routine) => routine.routine_type === 'rest');
 
   const todayFormatted = new Intl.DateTimeFormat('pt-BR', {
     weekday: 'long',
@@ -225,6 +241,7 @@ export function DashboardPage() {
     completed: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-500',
     workout: 'border-sky-500/35 bg-sky-500/15 text-sky-500',
     overdue: 'border-amber-500/35 bg-amber-500/15 text-amber-500',
+    routine: 'border-sky-500/35 bg-sky-500/15 text-sky-500',
     rest: 'border-amber-500/25 bg-amber-500/10 text-amber-500',
   }[dayStatus.kind];
 
@@ -286,6 +303,8 @@ export function DashboardPage() {
             <p className="max-w-xl text-sm text-[var(--text-secondary)]">
               {dayStatus.message}
             </p>
+            {isRestDay && !loading && !streakLoading && !streakError && !streak.todayCounted && <button type="button" disabled={restSaving} onClick={() => void confirmRestDay()} className="touch-target inline-flex items-center gap-2 rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 text-sm font-bold text-orange-600 disabled:opacity-60 dark:text-orange-300"><Flame className="h-4 w-4" />{restSaving ? 'Registrando descanso…' : 'Confirmar descanso de hoje'}</button>}
+            {isRestDay && streakError && <button type="button" onClick={() => void refreshStreak()} className="text-xs font-semibold text-red-500 underline">Não foi possível carregar a ofensiva · tentar novamente</button>}
           </div>
 
           {dayStatus.ctaWorkout && (
@@ -311,7 +330,7 @@ export function DashboardPage() {
           label="Volume total"
           value={weekStats.volumeKg}
           unit="kg"
-          icon={<Flame className="h-4 w-4" aria-hidden="true" />}
+          icon={<Activity className="h-4 w-4" aria-hidden="true" />}
         />
         <ProgressStat
           label="Tempo total"
@@ -319,12 +338,11 @@ export function DashboardPage() {
           unit="min"
           icon={<Clock className="h-4 w-4" aria-hidden="true" />}
         />
-        <ProgressStat
-          label="Sequência de dias"
-          value={streakDays}
-          unit={streakDays === 1 ? 'dia' : 'dias'}
-          icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-        />
+        <div className="efit-surface min-h-24 rounded-2xl border p-3 sm:p-4" aria-label="Ofensiva atual e recorde">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]"><Flame className="h-4 w-4 fill-orange-500/20 text-orange-500" aria-hidden="true" />Ofensiva atual</div>
+          <p className="tabular-nums mt-1 text-2xl font-extrabold text-[var(--text-primary)]">{streakLoading ? '…' : `${streakDays} ${streakDays === 1 ? 'dia' : 'dias'}`}</p>
+          {streakError ? <div className="flex items-center justify-between gap-1 text-[11px] text-red-500"><span>Falha ao carregar ofensiva.</span><button type="button" onClick={() => void refreshStreak()} className="font-bold underline">Tentar</button></div> : <p className="text-[11px] text-[var(--text-muted)]">Recorde: {streak.bestStreak} {streak.bestStreak === 1 ? 'dia' : 'dias'}</p>}
+        </div>
       </section>
 
       {/* Gráfico compacto de volume semanal */}

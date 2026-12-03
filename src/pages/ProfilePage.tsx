@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { KeyRound, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Activity, Flame, KeyRound, LoaderCircle, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, Target, Trophy, Upload, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { AvatarCropDialog } from '@/components/AvatarCropDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { APP_VERSION } from '@/lib/appVersion';
-import { updateProfileSex } from '@/services/profileService';
+import { updateProfileAvatar, updateProfileGoal, updateProfileSex } from '@/services/profileService';
 import { isCurrentUserAdmin } from '@/services/adminService';
-import type { ProfileSex } from '@/types';
+import { listSessions } from '@/services/sessionService';
+import { useStreak } from '@/hooks/useStreak';
+import type { ProfileSex, TrainingGoal } from '@/types';
 
 export function ProfilePage() {
   const {
@@ -44,10 +47,92 @@ export function ProfilePage() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameMessage, setNameMessage] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarCropSource, setAvatarCropSource] = useState<string | null>(null);
+  const [goalDraft, setGoalDraft] = useState<TrainingGoal | ''>(profile?.goal ?? '');
+  const [goalBusy, setGoalBusy] = useState(false);
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const [goalMessage, setGoalMessage] = useState<string | null>(null);
+  const [activityBusy, setActivityBusy] = useState(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<{ completedCount: number; recentCount: number; lastWorkoutAt: string | null }>({ completedCount: 0, recentCount: 0, lastWorkoutAt: null });
+  const { streak, loading: streakLoading, error: streakError, refresh: refreshStreak } = useStreak(userId);
   const nameSubmitLock = useRef(false);
+
+  useEffect(() => {
+    setGoalDraft(profile?.goal ?? '');
+  }, [profile?.goal]);
+
+  useEffect(() => () => {
+    if (avatarCropSource) URL.revokeObjectURL(avatarCropSource);
+  }, [avatarCropSource]);
 
   const currentEmail = supabaseUser?.email ?? profile?.email ?? null;
   const canManageAuth = Boolean(!isLocalFallback && supabaseUser);
+
+  const loadActivity = useCallback(async () => {
+    if (!userId) return;
+    setActivityBusy(true);
+    setActivityError(null);
+    try {
+      const sessions = await listSessions(userId);
+      const completed = sessions.filter((session) => session.status === 'completed');
+      const cutoff = Date.now() - 30 * 86_400_000;
+      setActivity({
+        completedCount: completed.length,
+        recentCount: completed.filter((session) => new Date(session.completed_at ?? session.started_at).getTime() >= cutoff).length,
+        lastWorkoutAt: completed[0]?.completed_at ?? completed[0]?.started_at ?? null,
+      });
+    } catch (error) {
+      setActivityError(error instanceof Error ? error.message : 'Não foi possível carregar sua atividade.');
+    } finally { setActivityBusy(false); }
+  }, [userId]);
+
+  useEffect(() => { void loadActivity(); }, [loadActivity]);
+
+  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !userId || avatarBusy) return;
+    setAvatarError(null);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setAvatarError('Formato não compatível. Escolha uma imagem JPG, PNG ou WebP.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setAvatarError('A imagem deve ter no máximo 10 MB. Escolha um arquivo menor.');
+      return;
+    }
+    setAvatarCropSource(URL.createObjectURL(file));
+  }
+
+  async function handleAvatarConfirm(file: File) {
+    if (!userId || avatarBusy) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      await updateProfileAvatar(userId, file);
+      await refreshProfile();
+      setAvatarCropSource(null);
+      showToast({ type: 'success', title: 'Foto de perfil atualizada.' });
+    } catch (error) {
+      setAvatarError(friendlyRequestError(error, 'Não foi possível atualizar sua foto.'));
+    } finally { setAvatarBusy(false); }
+  }
+
+  async function handleGoalSave(event: FormEvent) {
+    event.preventDefault();
+    if (!userId || goalBusy) return;
+    setGoalBusy(true); setGoalError(null); setGoalMessage(null);
+    try {
+      await updateProfileGoal(userId, goalDraft || null);
+      await refreshProfile();
+      setGoalMessage('Objetivo atualizado com sucesso.');
+    } catch (error) {
+      setGoalError(friendlyRequestError(error, 'Não foi possível salvar seu objetivo.'));
+    } finally { setGoalBusy(false); }
+  }
 
   useEffect(() => {
     if (!nameDirty) setName(profile?.name ?? '');
@@ -188,6 +273,60 @@ export function ProfilePage() {
           Gerencie seu acesso ao e.fit e suas preferências.
         </p>
       </header>
+
+      <section className="efit-surface space-y-4 rounded-3xl border p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-emerald-500/40 bg-[var(--bg-elevated)] text-[var(--text-muted)]">
+            {profile?.avatar_url ? <img src={profile.avatar_url} alt="Foto de perfil" className="h-full w-full object-cover" /> : <UserRound className="h-9 w-9" aria-hidden="true" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-extrabold text-[var(--text-primary)]">Sua foto</h2>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">JPG, PNG ou WebP, até 10 MB. Você poderá ajustar o enquadramento antes de enviar.</p>
+            <label className="touch-target mt-2 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-bold text-[var(--text-primary)]">
+              {avatarBusy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 text-emerald-500" />}
+              {avatarBusy ? 'Enviando foto…' : profile?.avatar_url ? 'Alterar foto' : 'Adicionar foto'}
+              <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={avatarBusy} onChange={(e) => void handleAvatarChange(e)} />
+            </label>
+          </div>
+        </div>
+        {avatarError && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-300">{avatarError}</p>}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-orange-500/20 bg-orange-500/5 p-4">
+            <div className="flex items-center gap-2 text-orange-500"><Flame className="h-5 w-5 fill-current" /><span className="text-xs font-bold uppercase">Ofensiva atual</span></div>
+            <p className="tabular-nums mt-2 text-2xl font-black text-[var(--text-primary)]">{streakLoading ? '…' : `${streak.currentStreak} ${streak.currentStreak === 1 ? 'dia' : 'dias'}`}</p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">Ação real registrada em dias consecutivos.</p>
+          </div>
+          <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4">
+            <div className="flex items-center gap-2 text-amber-600"><Trophy className="h-5 w-5" /><span className="text-xs font-bold uppercase">Maior ofensiva</span></div>
+            <p className="tabular-nums mt-2 text-2xl font-black text-[var(--text-primary)]">{streakLoading ? '…' : `${streak.bestStreak} ${streak.bestStreak === 1 ? 'dia' : 'dias'}`}</p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">Seu recorde pessoal.</p>
+          </div>
+        </div>
+        {streakError && <div className="flex items-center justify-between gap-2 text-xs text-red-500"><span>{streakError}</span><button type="button" onClick={() => void refreshStreak()} className="font-bold underline">Tentar novamente</button></div>}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl bg-[var(--bg-elevated)] p-4">
+            <div className="flex items-center gap-2 text-emerald-600"><Target className="h-4 w-4" /><span className="text-xs font-bold uppercase">Objetivo e foco</span></div>
+            <p className="mt-2 text-sm font-bold text-[var(--text-primary)]">{profile?.goal ? ({hypertrophy:'Hipertrofia',strength:'Força',endurance:'Resistência',fat_loss:'Redução de gordura',general_fitness:'Condicionamento geral'} as const)[profile.goal] : 'Objetivo ainda não definido'}</p>
+            <p className="text-xs text-[var(--text-secondary)]">{profile?.level ? `Nível ${profile.level === 'beginner' ? 'iniciante' : profile.level === 'intermediate' ? 'intermediário' : 'avançado'}` : 'Complete seu perfil para personalizar o foco.'}</p>
+            <form onSubmit={(event) => void handleGoalSave(event)} className="mt-3 space-y-2">
+              <label htmlFor="profile-goal" className="block text-xs font-semibold text-[var(--text-secondary)]">Editar objetivo</label>
+              <select id="profile-goal" value={goalDraft} disabled={goalBusy} onChange={(event) => { setGoalDraft(event.target.value as TrainingGoal | ''); setGoalError(null); setGoalMessage(null); }} className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 pr-10 text-xs text-[var(--text-primary)]">
+                <option value="">Ainda não definido</option>
+                <option value="hypertrophy">Hipertrofia</option><option value="strength">Força</option><option value="endurance">Resistência</option><option value="fat_loss">Redução de gordura</option><option value="general_fitness">Condicionamento geral</option>
+              </select>
+              {goalError && <p role="alert" className="text-xs text-red-500">{goalError}</p>}
+              {goalMessage && <p role="status" className="text-xs text-emerald-600 dark:text-emerald-300">{goalMessage}</p>}
+              <button type="submit" disabled={goalBusy || goalDraft === (profile?.goal ?? '')} className="touch-target rounded-lg border border-[var(--border-subtle)] px-3 text-xs font-bold text-[var(--text-primary)] disabled:opacity-50">{goalBusy ? 'Salvando…' : 'Salvar objetivo'}</button>
+            </form>
+          </div>
+          <div className="rounded-2xl bg-[var(--bg-elevated)] p-4">
+            <div className="flex items-center gap-2 text-sky-600"><Activity className="h-4 w-4" /><span className="text-xs font-bold uppercase">Atividade</span></div>
+            {activityBusy ? <p role="status" className="mt-2 text-sm text-[var(--text-secondary)]">Carregando atividade…</p> : activityError ? <div className="mt-2 flex items-center gap-2 text-xs text-red-500"><span>{activityError}</span><button type="button" onClick={() => void loadActivity()} className="shrink-0 font-bold underline">Tentar</button></div> : <><p className="mt-2 text-sm font-bold text-[var(--text-primary)]">{activity.recentCount} treinos nos últimos 30 dias</p><p className="text-xs text-[var(--text-secondary)]">{activity.completedCount} sessões concluídas no total{activity.lastWorkoutAt ? ` · último treino ${new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'}).format(new Date(activity.lastWorkoutAt))}` : ''}</p></>}
+          </div>
+        </div>
+      </section>
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <h2 className="text-sm font-extrabold text-[var(--text-primary)]">Seu nome</h2>
@@ -374,6 +513,7 @@ export function ProfilePage() {
         onCancel={() => setConfirmSignOut(false)}
         onConfirm={() => void handleSignOut()}
       />
+      {avatarCropSource && <AvatarCropDialog src={avatarCropSource} busy={avatarBusy} onCancel={() => setAvatarCropSource(null)} onConfirm={(file) => void handleAvatarConfirm(file)} />}
     </div>
   );
 }

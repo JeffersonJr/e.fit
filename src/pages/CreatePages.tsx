@@ -4,6 +4,7 @@ import {
   Clock,
   Dumbbell,
   Edit3,
+  FileInput,
   Plus,
   Save,
   Sparkles,
@@ -76,6 +77,9 @@ export function CreateWorkoutPage() {
         >
           <Plus className="h-4 w-4 text-emerald-500" aria-hidden="true" />
           Criar do zero
+        </Link>
+        <Link to="/create/import" className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-bold text-[var(--text-primary)] hover:border-emerald-500/40">
+          <FileInput className="h-4 w-4 text-emerald-500" aria-hidden="true" /> Importar plano
         </Link>
       </div>
 

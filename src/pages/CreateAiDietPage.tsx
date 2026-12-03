@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { generateAiDiet, type CombinedTrainingTriage, type DietTriage } from '@/services/aiDietGenerator';
-import { generateAiWorkoutPreview, type AiWizardParams } from '@/services/aiWorkoutGenerator';
+import { generateAiWorkoutRoutine, type AiGeneratedWorkout, type AiWizardParams } from '@/services/aiWorkoutGenerator';
 import { saveDiet } from '@/services/dietService';
 import { createWorkout } from '@/services/workoutService';
 import type { ProfileSex, TrainingLevel } from '@/types';
@@ -42,10 +42,12 @@ export function CreateAiDietPage({ mode }: Props) {
     restrictions: [], allergies: '', intolerances: '', preferences: '', avoidFoods: '',
   });
   const [training, setTraining] = useState<CombinedTrainingTriage>({
-    goal: 'hypertrophy', focus: 'Full Body', level: 'intermediate', daysPerWeek: 4,
+    goal: 'hypertrophy', focus: 'Full Body', secondaryFocus: 'Costas', level: 'intermediate', scheduleMode: 'weekly', daysPerWeek: 4,
     durationMin: 45, equipment: [...equipmentOptions], restrictions: [],
   });
   const [result, setResult] = useState<ReturnType<typeof generateAiDiet> | null>(null);
+  const [workouts, setWorkouts] = useState<AiGeneratedWorkout[]>([]);
+  const [activeWorkout, setActiveWorkout] = useState(0);
 
   const progress = step === 'preview' ? 100 : Math.round((Number(step) / (combined ? 3 : 2)) * 100);
   const updateDiet = <K extends keyof DietTriage>(key: K, value: DietTriage[K]) => setTriage((current) => ({ ...current, [key]: value }));
@@ -66,7 +68,26 @@ export function CreateAiDietPage({ mode }: Props) {
     if (triage.ageYears != null && (triage.ageYears < 13 || triage.ageYears > 110)) { showToast({ type: 'error', title: 'Confira a idade informada.' }); return; }
     setGenerating(true);
     window.setTimeout(() => {
-      const generated = generateAiDiet({ ...triage, trainingDaysPerWeek: combined ? training.daysPerWeek : triage.trainingDaysPerWeek }, combined ? training : null, safeName);
+      const trainingDays = combined ? (training.scheduleMode === 'single' ? 1 : training.daysPerWeek) : triage.trainingDaysPerWeek;
+      const normalizedTraining = combined ? { ...training, daysPerWeek: trainingDays } : null;
+      const generated = generateAiDiet({ ...triage, trainingDaysPerWeek: trainingDays }, normalizedTraining, safeName);
+      if (combined) {
+        const workoutParams: AiWizardParams = {
+          goal: training.goal, focus: training.focus, secondaryFocus: training.secondaryFocus,
+          durationMin: training.durationMin, level: training.level,
+          daysPerWeek: training.scheduleMode === 'single' ? 1 : training.daysPerWeek,
+          equipment: training.equipment.length ? training.equipment : ['Peso Corporal'],
+          restrictions: training.restrictions.length ? training.restrictions : ['Nenhuma'],
+          preferences: '',
+        };
+        const generatedWorkouts = generateAiWorkoutRoutine(workoutParams, {
+          mode: training.scheduleMode,
+          daysPerWeek: training.daysPerWeek,
+          secondaryFocus: training.secondaryFocus,
+        });
+        setWorkouts(generatedWorkouts);
+        setActiveWorkout(0);
+      }
       setResult(generated);
       setGenerating(false);
       setStep('preview');
@@ -76,32 +97,29 @@ export function CreateAiDietPage({ mode }: Props) {
     if (!userId || !result || saving) return;
     setSaving(true);
     let savedDiet = false;
+    let savedWorkouts = 0;
     try {
       await saveDiet(userId, result.diet);
       savedDiet = true;
       if (combined) {
-        const workoutParams: AiWizardParams = {
-          goal: training.goal, focus: training.focus, durationMin: training.durationMin,
-          level: training.level, daysPerWeek: training.daysPerWeek,
-          equipment: training.equipment.length ? training.equipment : ['Peso Corporal'],
-          restrictions: training.restrictions.length ? training.restrictions : ['Nenhuma'],
-          preferences: '',
-        };
-        const workout = generateAiWorkoutPreview(workoutParams);
-        await createWorkout(userId, {
-          name: `Treino complementar · ${training.focus}`,
-          description: `${training.daysPerWeek} dias/semana, ${training.durationMin} min. Gerado junto ao plano alimentar para organizar frequência e recuperação.`,
-          estimated_duration_min: training.durationMin, source: 'ai', tags: workout.tags,
-          exercises: workout.exercises.map((exercise) => ({
-            exercise_name: exercise.exercise_name, muscle_group: exercise.muscle_group, notes: exercise.rationale,
-            sets: exercise.sets.map((set) => ({ set_type: set.set_type, target_reps: set.target_reps_min ?? set.target_reps, target_reps_min: set.target_reps_min ?? null, target_reps_max: set.target_reps_max ?? null, target_weight_kg: set.target_weight_kg, rest_seconds: set.rest_seconds, rpe_target: set.rpe_target })),
-          })),
-        });
+        for (const workout of workouts) {
+          await createWorkout(userId, {
+            name: workout.name,
+            description: workout.description,
+            estimated_duration_min: workout.estimated_duration_min,
+            source: 'ai', tags: workout.tags,
+            exercises: workout.exercises.map((exercise) => ({
+              exercise_name: exercise.exercise_name, muscle_group: exercise.muscle_group, notes: exercise.rationale,
+              sets: exercise.sets.map((set) => ({ set_type: set.set_type, target_reps: set.target_reps_min ?? set.target_reps, target_reps_min: set.target_reps_min ?? null, target_reps_max: set.target_reps_max ?? null, target_weight_kg: set.target_weight_kg, rest_seconds: set.rest_seconds, rpe_target: set.rpe_target })),
+            })),
+          });
+          savedWorkouts += 1;
+        }
       }
-      showToast({ type: 'success', title: combined ? 'Dieta e treino salvos!' : 'Dieta salva!', description: combined ? 'Os dois planos já estão disponíveis na sua conta.' : 'O plano e as alternativas já estão disponíveis na sua conta.' });
+      showToast({ type: 'success', title: combined ? 'Dieta e rotina salvas!' : 'Dieta salva!', description: combined ? `${savedWorkouts} treino(s) salvo(s) junto com a dieta.` : 'O plano e as alternativas já estão disponíveis na sua conta.' });
       navigate(combined ? '/workouts' : '/diet');
     } catch (error) {
-      showToast({ type: 'error', title: savedDiet && combined ? 'A dieta foi salva; o treino não.' : 'Não foi possível salvar o plano', description: error instanceof Error ? error.message : 'Confira sua conexão e tente novamente.' });
+      showToast({ type: 'error', title: savedDiet && combined ? `Dieta salva; ${savedWorkouts} de ${workouts.length} treinos salvos.` : 'Não foi possível salvar o plano', description: error instanceof Error ? error.message : 'Confira sua conexão e tente novamente.' });
     } finally { setSaving(false); }
   }
 
@@ -141,7 +159,20 @@ export function CreateAiDietPage({ mode }: Props) {
 
     {step === 3 && combined && <section className="efit-surface space-y-5 rounded-3xl border p-4 sm:p-6">
       <div><h2 className="text-lg font-extrabold text-[var(--text-primary)]">3. Treino que acompanha a dieta</h2><p className="text-sm text-[var(--text-secondary)]">A frequência também define quantos dias as refeições pré/pós-treino entram na lista de compras.</p></div>
-      <div className="grid gap-3 sm:grid-cols-2"><Field label="Objetivo do treino"><select className={inputClass} value={training.goal} onChange={(e)=>updateTraining('goal',e.target.value as CombinedTrainingTriage['goal'])}>{trainingGoals.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></Field><Field label="Foco principal"><select className={inputClass} value={training.focus} onChange={(e)=>updateTraining('focus',e.target.value as CombinedTrainingTriage['focus'])}>{focusOptions.map((v)=><option key={v}>{v}</option>)}</select></Field><Field label="Experiência"><select className={inputClass} value={training.level} onChange={(e)=>updateTraining('level',e.target.value as TrainingLevel)}><option value="beginner">Iniciante</option><option value="intermediate">Intermediário</option><option value="advanced">Avançado</option></select></Field><Field label="Frequência semanal"><select className={inputClass} value={training.daysPerWeek} onChange={(e)=>{const days=Number(e.target.value);updateTraining('daysPerWeek',days);updateDiet('trainingDaysPerWeek',days)}}>{[2,3,4,5,6].map((n)=><option key={n} value={n}>{n} dias</option>)}</select></Field><Field label="Duração"><select className={inputClass} value={training.durationMin} onChange={(e)=>updateTraining('durationMin',Number(e.target.value) as CombinedTrainingTriage['durationMin'])}>{[30,45,60,75].map((n)=><option key={n} value={n}>{n} min</option>)}</select></Field></div>
+      <div className="space-y-3">
+        <p className="text-xs font-semibold text-[var(--text-secondary)]">Formato da rotina</p>
+        <div className="grid grid-cols-2 gap-2">
+          {([['weekly','Rotina semanal'],['single','Um treino avulso']] as const).map(([value,label])=><button type="button" key={value} onClick={()=>updateTraining('scheduleMode',value)} className={`touch-target rounded-xl border px-3 text-sm font-bold ${training.scheduleMode===value?'efit-gradient border-transparent text-zinc-950':'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'}`}>{label}</button>)}
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Objetivo do treino"><select className={inputClass} value={training.goal} onChange={(e)=>updateTraining('goal',e.target.value as CombinedTrainingTriage['goal'])}>{trainingGoals.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></Field>
+        <Field label="Foco principal"><select className={inputClass} value={training.focus} onChange={(e)=>{const focus=e.target.value as CombinedTrainingTriage['focus'];setTraining(current=>({...current,focus,secondaryFocus:focus===current.secondaryFocus?focusOptions.find(item=>item!==focus)!:current.secondaryFocus}))}}>{focusOptions.map((v)=><option key={v}>{v}</option>)}</select></Field>
+        <Field label="Foco secundário"><select className={inputClass} value={training.secondaryFocus} onChange={(e)=>updateTraining('secondaryFocus',e.target.value as CombinedTrainingTriage['secondaryFocus'])}>{focusOptions.filter((item)=>item!==training.focus).map((v)=><option key={v}>{v}</option>)}</select></Field>
+        <Field label="Experiência"><select className={inputClass} value={training.level} onChange={(e)=>updateTraining('level',e.target.value as TrainingLevel)}><option value="beginner">Iniciante</option><option value="intermediate">Intermediário</option><option value="advanced">Avançado</option></select></Field>
+        {training.scheduleMode==='weekly' && <Field label="Frequência semanal"><select className={inputClass} value={training.daysPerWeek} onChange={(e)=>{const days=Number(e.target.value);updateTraining('daysPerWeek',days);updateDiet('trainingDaysPerWeek',days)}}>{[2,3,4,5,6].map((n)=><option key={n} value={n}>{n} dias</option>)}</select></Field>}
+        <Field label="Duração por sessão"><select className={inputClass} value={training.durationMin} onChange={(e)=>updateTraining('durationMin',Number(e.target.value) as CombinedTrainingTriage['durationMin'])}>{[30,45,60,75].map((n)=><option key={n} value={n}>{n} min</option>)}</select></Field>
+      </div>
       <div><p className="mb-2 text-xs font-semibold text-[var(--text-secondary)]">Equipamentos disponíveis</p><div className="flex flex-wrap gap-2">{equipmentOptions.map((item)=><button type="button" key={item} onClick={()=>toggle(training.equipment,item,(v)=>updateTraining('equipment',v))} className={`touch-target rounded-full border px-3 text-sm ${training.equipment.includes(item)?'border-emerald-500 bg-emerald-500/15 text-emerald-600':'border-[var(--border-subtle)] text-[var(--text-secondary)]'}`}>{item}</button>)}</div></div>
       <div className="flex flex-wrap justify-between gap-2"><button type="button" onClick={()=>setStep(2)} className="touch-target rounded-xl border px-4 font-semibold text-[var(--text-secondary)]">Voltar</button><button type="button" disabled={generating} onClick={validateAndGenerate} className="efit-gradient touch-target inline-flex items-center gap-2 rounded-xl px-5 font-bold text-zinc-950 disabled:opacity-60">{generating ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Sparkles className="h-4 w-4"/>} Gerar plano combinado</button></div>
     </section>}
@@ -154,7 +185,11 @@ export function CreateAiDietPage({ mode }: Props) {
         <div className="space-y-1 text-xs text-[var(--text-secondary)]">{result.notes.map((note)=><p key={note}>• {note}</p>)}</div>
       </div>
       <aside className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm leading-relaxed text-amber-800 dark:text-amber-200"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0"/><p><strong>Validação profissional:</strong> {DISCLAIMER}</p></aside>
-      {combined && <p className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4 text-sm text-[var(--text-secondary)]">O treino complementar terá {training.daysPerWeek} dias por semana, foco em {training.focus} e duração estimada de {training.durationMin} min. Ao salvar, ele será criado junto com esta dieta.</p>}
+      {combined && <div className="efit-surface space-y-3 rounded-3xl border p-4 sm:p-6">
+        <div><h2 className="text-lg font-extrabold text-[var(--text-primary)]">{workouts.length} {workouts.length===1?'treino':'treinos'} na prévia</h2><p className="text-sm text-[var(--text-secondary)]">{training.scheduleMode==='weekly' ? `A divisão alterna a ênfase em ${training.focus} e ${training.secondaryFocus} para distribuir estímulo e recuperação, considerando o objetivo ${training.goal.replace('_',' ')} e as refeições de dias de treino.` : `A sessão única combina os focos ${training.focus} e ${training.secondaryFocus} e considera o objetivo ${training.goal.replace('_',' ')}. As refeições de treino entram em um dia por semana.`}</p></div>
+        {workouts.length>1 && <div className="flex gap-2 overflow-x-auto pb-1">{workouts.map((workout,index)=><button type="button" key={`${workout.name}-${index}`} onClick={()=>setActiveWorkout(index)} className={`touch-target shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${activeWorkout===index?'efit-gradient border-transparent text-zinc-950':'border-[var(--border-subtle)] text-[var(--text-secondary)]'}`}>Dia {index+1}</button>)}</div>}
+        {workouts[activeWorkout] && <article className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4"><h3 className="font-extrabold text-[var(--text-primary)]">{workouts[activeWorkout].name}</h3><p className="mt-1 text-xs text-[var(--text-secondary)]">{workouts[activeWorkout].description}</p><ul className="mt-3 grid gap-2 sm:grid-cols-2">{workouts[activeWorkout].exercises.map((exercise,index)=><li key={`${exercise.exercise_name}-${index}`} className="rounded-xl bg-[var(--bg-surface)] p-3"><p className="text-sm font-bold text-[var(--text-primary)]">{exercise.exercise_name}</p><p className="text-xs text-[var(--text-muted)]">{exercise.muscle_group} · {exercise.sets.length} séries</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">{exercise.sets.map((set)=>`${set.target_reps_min!=null&&set.target_reps_max!=null?`${set.target_reps_min}–${set.target_reps_max}`:set.target_reps} reps${set.target_weight_kg>0?` · ${set.target_weight_kg} kg`:''}`).join(' / ')}</p></li>)}</ul></article>}
+      </div>}
       <div className="flex flex-wrap justify-between gap-2"><button type="button" onClick={()=>setStep(combined ? 3 : 2)} className="touch-target rounded-xl border px-4 font-semibold text-[var(--text-secondary)]">Voltar e ajustar</button><button type="button" onClick={savePlan} disabled={saving || !result.diet.name.trim()} className="efit-gradient touch-target inline-flex items-center gap-2 rounded-xl px-5 font-bold text-zinc-950 disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Check className="h-4 w-4"/>}{saving ? 'Salvando…' : combined ? 'Salvar Dieta + Treino' : 'Salvar Dieta'}</button></div>
     </section>}
   </main>;

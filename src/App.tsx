@@ -14,6 +14,7 @@ import { CreateAiWorkoutPage } from '@/pages/CreateAiWorkoutPage';
 import { CreateAiHubPage } from '@/pages/CreateAiHubPage';
 import { CreateAiDietPage } from '@/pages/CreateAiDietPage';
 import { CreateWorkoutPage } from '@/pages/CreatePages';
+import { ImportPlanPage } from '@/pages/ImportPlanPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DietPage } from '@/pages/DietPage';
 import { ShoppingChecklistPage } from '@/pages/ShoppingChecklistPage';
@@ -132,6 +133,7 @@ export function App() {
                     </WithShell>
                   }
                 />
+                <Route path="/create/import" element={<WithShell><ImportPlanPage /></WithShell>} />
                 <Route
                   path="/create/ai"
                   element={

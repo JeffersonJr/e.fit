@@ -26,6 +26,8 @@ export interface AiWizardParams {
   equipment: string[];
   restrictions: string[];
   preferences: string;
+  secondaryFocus?: AiMuscleFocus | null;
+  variationIndex?: number;
 }
 
 export interface AiGeneratedSet {
@@ -419,8 +421,13 @@ export function generateAiWorkoutPreview(
           ? 5
           : 6;
 
-  const targetMuscles = getTargetMuscles(params.focus);
+  const emphasis = getTargetMuscles(params.focus);
+  const supporting = params.secondaryFocus && params.secondaryFocus !== params.focus
+    ? getTargetMuscles(params.secondaryFocus)
+    : [];
+  const targetMuscles = [...new Set([...emphasis, ...supporting])];
   const candidates = filterCandidates(params);
+  const variationIndex = Math.max(0, params.variationIndex ?? 0);
 
   const chosen: CandidateExercise[] = [];
   const usedNames = new Set<string>();
@@ -431,7 +438,7 @@ export function generateAiWorkoutPreview(
       (c) => c.muscle_group === muscle && !usedNames.has(c.name)
     );
     if (matches.length > 0 && chosen.length < targetCount) {
-      const pick = matches[0];
+      const pick = matches[variationIndex % matches.length];
       chosen.push(pick);
       usedNames.add(pick.name);
     }
@@ -442,8 +449,11 @@ export function generateAiWorkoutPreview(
     const matches = candidates.filter(
       (c) => c.muscle_group === muscle && !usedNames.has(c.name)
     );
-    for (const pick of matches) {
+    const offset = matches.length ? variationIndex % matches.length : 0;
+    for (let matchIndex = 0; matchIndex < matches.length; matchIndex += 1) {
       if (chosen.length >= targetCount) break;
+      const pick = matches[(matchIndex + offset) % matches.length];
+      if (usedNames.has(pick.name)) continue;
       chosen.push(pick);
       usedNames.add(pick.name);
     }
@@ -473,12 +483,40 @@ export function generateAiWorkoutPreview(
     : '';
 
   return {
-    name: `${params.focus} · ${GOAL_LABEL[params.goal]} (IA)`,
-    description: `Treino gerado para ${params.daysPerWeek}x/semana, duração aproximada de ${params.durationMin} min.${prefSuffix}`,
+    name: `${params.focus}${params.secondaryFocus && params.secondaryFocus !== params.focus ? ` + ${params.secondaryFocus}` : ''} · ${GOAL_LABEL[params.goal]} (IA)`,
+    description: `Sessão para ${params.daysPerWeek}x/semana, duração aproximada de ${params.durationMin} min.${prefSuffix}`,
     estimated_duration_min: params.durationMin,
     tags,
     exercises,
   };
+}
+
+export function generateAiWorkoutRoutine(
+  params: AiWizardParams,
+  options: { mode: 'single' | 'weekly'; daysPerWeek: number; secondaryFocus?: AiMuscleFocus | null; variationOffset?: number }
+): AiGeneratedWorkout[] {
+  const count = options.mode === 'single' ? 1 : Math.min(6, Math.max(2, Math.round(options.daysPerWeek)));
+  return Array.from({ length: count }, (_, index) => {
+    const rotateEmphasis = Boolean(options.secondaryFocus && index % 2 === 1);
+    const focus = rotateEmphasis ? options.secondaryFocus! : params.focus;
+    const secondaryFocus = rotateEmphasis ? params.focus : options.secondaryFocus;
+    const workout = generateAiWorkoutPreview({
+      ...params,
+      focus,
+      secondaryFocus,
+      variationIndex: index + (options.variationOffset ?? 0),
+      daysPerWeek: options.mode === 'single' ? 1 : count,
+    });
+    return {
+      ...workout,
+      name: options.mode === 'single'
+        ? workout.name
+        : `Dia ${index + 1} · ${focus}${secondaryFocus && secondaryFocus !== focus ? ` + ${secondaryFocus}` : ''}`,
+      description: options.mode === 'single'
+        ? workout.description
+        : `Sessão ${index + 1} de ${count}; alterna a ênfase entre os focos escolhidos para distribuir estímulo e recuperação. ${workout.description}`,
+    };
+  });
 }
 
 export function regenerateSingleExercise(

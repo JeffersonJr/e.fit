@@ -42,6 +42,7 @@ import {
   type PreviousExerciseLoad,
 } from '@/services/workoutService';
 import type { SessionSet, WorkoutSession } from '@/types';
+import { recordStreakAction } from '@/services/streakService';
 
 function formatTimer(totalSeconds: number): string {
   const hrs = Math.floor(totalSeconds / 3600);
@@ -646,6 +647,11 @@ export function ActiveWorkoutPage() {
       const result = await completeWorkoutSession(userId, session, summaryNotes || null);
       setSummaryData(result);
       setSummaryNotes(result.session.notes ?? '');
+      if (!isDevSummaryRoute) {
+        void recordStreakAction(userId, 'workout').catch((streakError) => {
+          showToast({ type: 'error', title: 'Treino salvo; não foi possível atualizar a ofensiva.', description: streakError instanceof Error ? streakError.message : 'Tente novamente mais tarde.' });
+        });
+      }
       showToast({
         type: 'success',
         title: 'Treino concluído!',
