@@ -11,6 +11,8 @@ import { ToastProvider } from '@/hooks/useToast';
 import { ActiveWorkoutPage } from '@/pages/ActiveWorkoutPage';
 import { BodyMetricsPage } from '@/pages/BodyMetricsPage';
 import { CreateAiWorkoutPage } from '@/pages/CreateAiWorkoutPage';
+import { CreateAiHubPage } from '@/pages/CreateAiHubPage';
+import { CreateAiDietPage } from '@/pages/CreateAiDietPage';
 import { CreateWorkoutPage } from '@/pages/CreatePages';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DietPage } from '@/pages/DietPage';
@@ -134,10 +136,13 @@ export function App() {
                   path="/create/ai"
                   element={
                     <WithShell>
-                      <CreateAiWorkoutPage />
+                      <CreateAiHubPage />
                     </WithShell>
                   }
                 />
+                <Route path="/create/ai/workout" element={<WithShell><CreateAiWorkoutPage /></WithShell>} />
+                <Route path="/create/ai/diet" element={<WithShell><CreateAiDietPage mode="diet" /></WithShell>} />
+                <Route path="/create/ai/combined" element={<WithShell><CreateAiDietPage mode="combined" /></WithShell>} />
                 <Route
                   path="/active-workout/:id"
                   element={

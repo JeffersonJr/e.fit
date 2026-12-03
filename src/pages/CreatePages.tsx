@@ -111,7 +111,7 @@ export function CreateWorkoutPage() {
                 Gerar com IA
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                Treino personalizado por objetivo, foco muscular e nível.
+              Escolha criar treino, dieta ou um plano complementar dos dois.
               </p>
             </div>
           </div>

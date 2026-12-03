@@ -203,7 +203,7 @@ export function CreateAiWorkoutPage() {
     <div className="space-y-5 pb-8">
       <div className="flex items-center justify-between gap-2">
         <Link
-          to="/create"
+          to="/create/ai"
           className="touch-target inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
