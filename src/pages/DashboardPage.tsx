@@ -346,13 +346,13 @@ export function DashboardPage() {
       {/* Atalhos rápidos */}
       <section aria-label="Ações rápidas" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Link
-          to="/create"
+          to="/create/ai"
           className="touch-target efit-surface flex items-center gap-3 rounded-2xl border p-3.5 transition-colors hover:border-emerald-500/40"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
             <PlusCircle className="h-5 w-5" aria-hidden="true" />
           </span>
-          <span className="text-sm font-bold text-[var(--text-primary)]">Criar Treino</span>
+          <span className="text-sm font-bold text-[var(--text-primary)]">Criar</span>
         </Link>
         <Link
           to="/history"
