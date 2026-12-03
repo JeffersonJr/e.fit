@@ -1,4 +1,4 @@
-import { Archive, Dumbbell, Plus, Search, X } from 'lucide-react';
+import { Archive, Dumbbell, Play, Plus, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -186,6 +186,16 @@ export function WorkoutsPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {import.meta.env.DEV && (
+            <Link
+              to="/active-workout/dev-summary"
+              className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 text-xs font-bold text-amber-700 dark:text-amber-300"
+              title="Abrir prévia local do resumo concluído, sem salvar uma sessão"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              Gerar treino de teste
+            </Link>
+          )}
           {archivedCount > 0 && (
             <button
               type="button"
