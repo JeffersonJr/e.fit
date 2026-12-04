@@ -170,48 +170,38 @@ export function MealCard({
   }
 
   return (
-    <article className="efit-surface rounded-2xl border p-4 sm:p-5">
-      {/* Topo: nome-base, horário, ícone e quantidade de itens da opção selecionada */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <button type="button" aria-expanded={expanded} aria-controls={`meal-content-${group.key}`} onClick={() => setExpanded((value) => !value)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
-            <Icon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-base font-bold text-[var(--text-primary)]">
-              {group.baseName}
-            </span>
-            <span className="tabular-nums mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                {meal.time}
-              </span>
-              <span>·</span>
-              <span>
-                {itemCount} {itemCount === 1 ? 'item' : 'itens'}
-              </span>
-            </span>
-          </span>
-          <ChevronDown className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </button>
+    <article className="efit-surface space-y-3 rounded-2xl border p-4 sm:p-5">
+      {/* Cabeçalho: o título ocupa sua própria linha e não disputa espaço com macros. */}
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <h3 className="min-w-0 flex-1 break-words pt-0.5 text-base leading-snug font-extrabold text-[var(--text-primary)] sm:text-lg">
+          {group.baseName}
+        </h3>
+        {onEditMeal && <button type="button" onClick={() => onEditMeal(meal.id)} aria-label={`Editar ${meal.name}`} title="Editar esta refeição" className="touch-target inline-flex shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-emerald-600"><Edit3 className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Editar refeição</span></button>}
+      </div>
 
-        {/* Macros da refeição */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {macros.calories > 0 && <div className="tabular-nums flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-            <span className="rounded-lg bg-[var(--bg-elevated)] px-2 py-1 text-[var(--text-primary)]">
-              {macros.calories} kcal
-            </span>
-            <span className="rounded-lg bg-emerald-500/10 px-2 py-1 text-emerald-500">
-              P {macros.protein}g
-            </span>
-            <span className="rounded-lg bg-sky-500/10 px-2 py-1 text-sky-500">
-              C {macros.carbs}g
-            </span>
-            <span className="rounded-lg bg-amber-500/10 px-2 py-1 text-amber-500">
-              G {macros.fat}g
-            </span>
-          </div>}
-          {onEditMeal && <button type="button" onClick={() => onEditMeal(meal.id)} aria-label={`Editar ${meal.name}`} title="Editar esta refeição" className="touch-target inline-flex items-center justify-center rounded-xl border border-[var(--border-subtle)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-emerald-600"><Edit3 className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Editar</span></button>}
+      {/* Metadados e controle de expansão permanecem em uma faixa independente. */}
+      <button type="button" aria-expanded={expanded} aria-controls={`meal-content-${group.key}`} aria-label={`${expanded ? 'Recolher' : 'Expandir'} ${group.baseName}`} onClick={() => setExpanded((value) => !value)} className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-left">
+        <span className="tabular-nums flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{meal.time}</span>
+          <span>{itemCount} {itemCount === 1 ? 'item' : 'itens'}</span>
+          {meal.training_days_only && <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">Apenas em dias de treino</span>}
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+
+      {/* Calorias em destaque; macros em três chips que se ajustam à largura. */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2">
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">Calorias da opção</span>
+          <span className="tabular-nums text-base font-extrabold text-[var(--text-primary)]">{macros.calories} <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">kcal</span></span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          <span className="min-w-0 rounded-xl bg-emerald-500/10 px-2 py-2 text-center text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 sm:text-xs"><span className="block">Proteínas</span><span className="tabular-nums mt-0.5 block text-xs font-extrabold sm:text-sm">{macros.protein}g</span></span>
+          <span className="min-w-0 rounded-xl bg-sky-500/10 px-2 py-2 text-center text-[10px] font-semibold text-sky-700 dark:text-sky-300 sm:text-xs"><span className="block">Carboidratos</span><span className="tabular-nums mt-0.5 block text-xs font-extrabold sm:text-sm">{macros.carbs}g</span></span>
+          <span className="min-w-0 rounded-xl bg-amber-500/10 px-2 py-2 text-center text-[10px] font-semibold text-amber-700 dark:text-amber-300 sm:text-xs"><span className="block">Gorduras</span><span className="tabular-nums mt-0.5 block text-xs font-extrabold sm:text-sm">{macros.fat}g</span></span>
         </div>
       </div>
 
