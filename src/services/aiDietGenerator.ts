@@ -117,7 +117,7 @@ function toMeal(recipe: MealRecipe, optionIndex: 0 | 1, input: DietTriage, quant
     const food = NUTRITION_LIBRARY.find((item) => item.name === line.food)!;
     const unit = line.unit ?? food.unit;
     const quantity = Math.max(1, Math.round(line.quantity * quantityScale));
-    const macros = scaleNutrition(food, quantity);
+    const macros = scaleNutrition(food, quantity, unit);
     return {
       category: line.category,
       variants: [{

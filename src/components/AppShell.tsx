@@ -12,8 +12,10 @@ import {
   TrendingUp,
   Utensils,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { useAuth } from '@/hooks/useAuth';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -37,9 +39,21 @@ const SECONDARY_NAV = [
   { to: '/feedback', label: 'Feedback', icon: MessageSquareText },
 ];
 
+const INSTITUTIONAL_SITE_URL = 'https://efit.evolves.site';
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { supabaseUser, isLocalFallback } = useAuth();
   const location = useLocation();
+
+  async function openInstitutionalSite(event: MouseEvent<HTMLAnchorElement>) {
+    if (!Capacitor.isNativePlatform()) return;
+    event.preventDefault();
+    try {
+      await Browser.open({ url: INSTITUTIONAL_SITE_URL });
+    } catch {
+      window.open(INSTITUTIONAL_SITE_URL, '_system');
+    }
+  }
 
   return (
     <div className="min-h-dvh bg-[var(--bg-primary)] text-[var(--text-primary)]">
@@ -106,9 +120,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
-          <Link to="/" className="touch-target flex items-center gap-2 rounded-xl px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-emerald-600 dark:hover:text-emerald-400">
+          <a href={INSTITUTIONAL_SITE_URL} target="_blank" rel="noopener noreferrer" onClick={openInstitutionalSite} className="touch-target flex items-center gap-2 rounded-xl px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-emerald-600 dark:hover:text-emerald-400">
             <Info className="h-4 w-4" aria-hidden="true" /> Site institucional
-          </Link>
+          </a>
           <div className="flex items-center justify-between gap-2">
             <ThemeToggle className="flex-1 justify-start" />
           </div>
@@ -173,9 +187,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link to="/profile" className="hover:text-[var(--text-primary)]">
                 Perfil
               </Link>
-              <Link to="/" className="font-semibold hover:text-[var(--text-primary)]">
+              <a href={INSTITUTIONAL_SITE_URL} target="_blank" rel="noopener noreferrer" onClick={openInstitutionalSite} className="font-semibold hover:text-[var(--text-primary)]">
                 Site institucional
-              </Link>
+              </a>
             </div>
           </div>
         </footer>

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Clipboard,
   Copy,
   Edit3,
   Flame,
@@ -36,12 +37,11 @@ import {
   readShoppingInventory,
   saveShoppingInventoryAmount,
 } from '@/services/localStore';
-import { NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
+import { matchNutritionFood, NUTRITION_LIBRARY, scaleNutrition } from '@/data/nutritionLibrary';
 import { estimateRawConversion } from '@/data/cookingYield';
 import { getShoppingChecklistErrorMessage, loadShoppingChecklist, saveShoppingChecklist, type ShoppingChecklistInput } from '@/services/shoppingService';
 import { getWeeklyRoutine } from '@/services/routineService';
 import type { Diet, IngredientUnit } from '@/types';
-import type { NutritionFood } from '@/data/nutritionLibrary';
 import { recordStreakAction } from '@/services/streakService';
 import { useStreak } from '@/hooks/useStreak';
 
@@ -173,9 +173,12 @@ function formatShoppingAmount(value: number): string {
   return value.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 }
 
-function findNutritionFood(foods: NutritionFood[], name: string): NutritionFood | undefined {
-  const normalized = name.trim().toLocaleLowerCase('pt-BR');
-  return normalized ? foods.find((food) => food.name.trim().toLocaleLowerCase('pt-BR') === normalized) : undefined;
+function findNutritionFood(name: string, unit?: IngredientUnit) {
+  return matchNutritionFood(name, unit);
+}
+
+function hasNutrition(variant: Pick<EditableVariant, 'calories' | 'protein_g' | 'carbs_g' | 'fat_g'>) {
+  return variant.calories > 0 || variant.protein_g > 0 || variant.carbs_g > 0 || variant.fat_g > 0;
 }
 
 function summarizeMealMacros(meal: EditableMeal) {
@@ -291,6 +294,9 @@ export function DietPage() {
     useState<EditableMeal | null>(null);
   const [separateCarbohydrates, setSeparateCarbohydrates] = useState(false);
   const [foodSearch, setFoodSearch] = useState<Record<string, string>>({});
+  const [quickPasteMeal, setQuickPasteMeal] = useState<string | null>(null);
+  const [quickPasteText, setQuickPasteText] = useState('');
+  const [quickPasteError, setQuickPasteError] = useState<string | null>(null);
 
   function updateInventory(itemKey: string, rawValue: string, multiplier = 1) {
     const parsed = rawValue === '' ? 0 : Number(rawValue);
@@ -392,7 +398,7 @@ export function DietPage() {
   );
 
   const nutritionFoods = useMemo(() => {
-    const foods = new Map<string, NutritionFood>(NUTRITION_LIBRARY.map((food) => [food.name.toLocaleLowerCase('pt-BR'), food]));
+    const foods = new Map(NUTRITION_LIBRARY.map((food) => [food.name.toLocaleLowerCase('pt-BR'), food]));
     const savedVariants = (diet?.meals ?? []).flatMap((meal) => meal.ingredients.flatMap((ingredient) => ingredient.variants));
     const editingVariants = editMeals.flatMap((meal) => meal.ingredients.flatMap((ingredient) => ingredient.variants));
     for (const variant of [...savedVariants, ...editingVariants]) {
@@ -413,9 +419,9 @@ export function DietPage() {
   const editDailyTotals = useMemo(() => {
     const selected = new Map<string, { meal: EditableMeal; rank: number }>();
     for (const meal of editMeals) {
-      const option = meal.name.trim().match(/^(.+?)\s*-\s*Opção\s+(\d+)$/i);
+      const option = meal.name.trim().match(/^(.+?)\s*-\s*Opção\s+([a-z]|\d+)$/i);
       const key = option ? `group:${option[1].trim().toLocaleLowerCase('pt-BR')}` : `single:${meal.localId}`;
-      const rank = option ? Number(option[2]) : 0;
+      const rank = option ? (/^\d+$/.test(option[2]) ? Number(option[2]) : option[2].toUpperCase().charCodeAt(0) - 64) : 0;
       const current = selected.get(key);
       if (!current || rank < current.rank) selected.set(key, { meal, rank });
     }
@@ -590,12 +596,11 @@ export function DietPage() {
               name: v.name,
               quantity: v.quantity,
               unit: v.unit,
-              calories: v.calories,
-              protein_g: v.protein_g,
-              carbs_g: v.carbs_g,
-              fat_g: v.fat_g,
+              ...(v.calories === 0 && v.protein_g === 0 && v.carbs_g === 0 && v.fat_g === 0 && findNutritionFood(v.name, v.unit)
+                ? scaleNutrition(findNutritionFood(v.name, v.unit)!, v.quantity, v.unit)
+                : { calories: v.calories, protein_g: v.protein_g, carbs_g: v.carbs_g, fat_g: v.fat_g }),
               is_default: v.is_default,
-              autoNutrition: Boolean(findNutritionFood(nutritionFoods, v.name)),
+              autoNutrition: false,
             })),
           })),
         }));
@@ -674,6 +679,16 @@ export function DietPage() {
     );
   }
 
+  function duplicateIngredient(mealLocalId: string, ingLocalId: string) {
+    setEditMeals((prev) => prev.map((meal) => {
+      if (meal.localId !== mealLocalId) return meal;
+      const source = meal.ingredients.find((ingredient) => ingredient.localId === ingLocalId);
+      if (!source) return meal;
+      const copy = { ...source, localId: createId(), variants: source.variants.map((variant) => ({ ...variant, localId: createId(), is_default: variant.is_default })) };
+      return { ...meal, ingredients: [...meal.ingredients, copy] };
+    }));
+  }
+
   function updateIngredientCategory(
     mealLocalId: string,
     ingLocalId: string,
@@ -724,6 +739,39 @@ export function DietPage() {
           : m
       )
     );
+  }
+
+  function duplicateVariant(mealLocalId: string, ingLocalId: string, varLocalId: string) {
+    setEditMeals((prev) => prev.map((meal) => meal.localId !== mealLocalId ? meal : {
+      ...meal,
+      ingredients: meal.ingredients.map((ingredient) => {
+        if (ingredient.localId !== ingLocalId) return ingredient;
+        const source = ingredient.variants.find((variant) => variant.localId === varLocalId);
+        return source ? { ...ingredient, variants: [...ingredient.variants, { ...source, localId: createId(), is_default: false, autoNutrition: false }] } : ingredient;
+      }),
+    }));
+  }
+
+  function addPastedIngredients(mealLocalId: string) {
+    const lines = quickPasteText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) { setQuickPasteError('Cole ao menos um alimento, um por linha.'); return; }
+    const added = lines.map((line) => {
+      const columns = line.split(/[;\t,]/).map((part) => part.trim()).filter(Boolean);
+      const lineText = columns[0] ?? line;
+      const inline = lineText.match(/^(.*?)[\s-]+(\d+(?:[.,]\d+)?)\s*(g|ml|un|col)?$/i);
+      const name = (inline?.[1] ?? columns[0] ?? line).trim();
+      const quantityText = inline?.[2] ?? columns[1]?.match(/\d+(?:[.,]\d+)?/)?.[0];
+      const unitText = (inline?.[3] ?? columns[2] ?? 'g').toLocaleLowerCase('pt-BR');
+      const unit = (['g', 'ml', 'un', 'col'].includes(unitText) ? unitText : 'g') as IngredientUnit;
+      const quantity = quantityText ? Number(quantityText.replace(',', '.')) : 100;
+      const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 100;
+      const food = findNutritionFood(name, unit);
+      const macros = food ? scaleNutrition(food, safeQuantity, unit) : { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
+      const variant = { ...createDefaultVariant(true), name, quantity: safeQuantity, unit, ...macros, autoNutrition: Boolean(food) };
+      return { localId: createId(), category: 'Alimentos', variants: [variant] };
+    });
+    setEditMeals((prev) => prev.map((meal) => meal.localId === mealLocalId ? { ...meal, ingredients: [...meal.ingredients, ...added] } : meal));
+    setQuickPasteText(''); setQuickPasteError(null); setQuickPasteMeal(null);
   }
 
   function updateVariant(
@@ -1248,6 +1296,11 @@ export function DietPage() {
               {/* Categorias / ingredientes */}
               <div className="space-y-3">
                 <label className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)]"><input type="checkbox" checked={separateCarbohydrates} onChange={(e) => setSeparateCarbohydrates(e.target.checked)} className="accent-emerald-500" />Separar carboidratos <span className="text-[var(--text-muted)]">(opcional)</span></label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => { setQuickPasteMeal(quickPasteMeal === meal.localId ? null : meal.localId); setQuickPasteError(null); }} className="touch-target inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)]"><Clipboard className="h-3.5 w-3.5"/>Colar lista rápida</button>
+                  <span className="text-[10px] text-[var(--text-muted)]">Um item por linha, ex.: Frango grelhado 150g</span>
+                </div>
+                {quickPasteMeal === meal.localId && <div className="space-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3"><textarea rows={4} value={quickPasteText} onChange={(event) => setQuickPasteText(event.target.value)} placeholder={'Frango grelhado 150g\nArroz branco cozido 120g\nBrócolis cozido 80g'} className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs text-[var(--text-primary)]"/>{quickPasteError && <p role="alert" className="text-xs text-red-500">{quickPasteError}</p>}<button type="button" onClick={() => addPastedIngredients(meal.localId)} className="touch-target efit-gradient rounded-lg px-3 text-xs font-bold text-zinc-950">Adicionar itens</button></div>}
                 {meal.ingredients.map((ing) => (
                   <div
                     key={ing.localId}
@@ -1267,6 +1320,12 @@ export function DietPage() {
                         placeholder="Categoria (ex: Carboidratos, Proteínas)"
                         className="h-9 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold"
                       />
+                      <button
+                        type="button"
+                        onClick={() => duplicateIngredient(meal.localId, ing.localId)}
+                        aria-label="Duplicar categoria e variantes"
+                        className="touch-target flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-emerald-500"
+                      ><Copy className="h-4 w-4" /></button>
                       <button
                         type="button"
                         onClick={() => removeIngredient(meal.localId, ing.localId)}
@@ -1298,6 +1357,12 @@ export function DietPage() {
                             </button>
                             <button
                               type="button"
+                              onClick={() => duplicateVariant(meal.localId, ing.localId, v.localId)}
+                              aria-label="Duplicar variante"
+                              className="touch-target flex items-center justify-center text-xs text-[var(--text-muted)] hover:text-emerald-500"
+                            ><Copy className="h-3.5 w-3.5" /></button>
+                            <button
+                              type="button"
                               disabled={ing.variants.length <= 1}
                               onClick={() => removeVariant(meal.localId, ing.localId, v.localId)}
                               aria-label="Remover variante"
@@ -1318,11 +1383,15 @@ export function DietPage() {
                           <input
                             type="text"
                             value={v.name}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const name = e.target.value;
+                              const canFill = v.autoNutrition || !hasNutrition(v);
+                              const food = canFill ? findNutritionFood(name, v.unit) : undefined;
                               updateVariant(meal.localId, ing.localId, v.localId, {
-                                name: e.target.value, autoNutrition: false,
-                              })
-                            }
+                                name,
+                                ...(food ? { ...scaleNutrition(food, v.quantity, v.unit), autoNutrition: true } : canFill ? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, autoNutrition: false } : { autoNutrition: false }),
+                              });
+                            }}
                             placeholder="Alimento (ex: Aveia)"
                             className="col-span-6 h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold"
                           />
@@ -1334,18 +1403,18 @@ export function DietPage() {
                             onChange={(e) =>
                               updateVariant(meal.localId, ing.localId, v.localId, {
                                 quantity: Number(e.target.value) || 0,
-                                ...(v.autoNutrition && findNutritionFood(nutritionFoods, v.name) ? scaleNutrition(findNutritionFood(nutritionFoods, v.name)!, Number(e.target.value) || 0) : {}),
+                                ...(v.autoNutrition && findNutritionFood(v.name, v.unit) ? scaleNutrition(findNutritionFood(v.name, v.unit)!, Number(e.target.value) || 0, v.unit) : {}),
                               })
                             }
                             className="tabular-nums col-span-3 h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-semibold"
                           />
                           <select
                             value={v.unit}
-                            onChange={(e) =>
-                              updateVariant(meal.localId, ing.localId, v.localId, {
-                                unit: e.target.value as IngredientUnit,
-                              })
-                            }
+                            onChange={(e) => {
+                              const unit = e.target.value as IngredientUnit;
+                              const food = v.autoNutrition ? findNutritionFood(v.name, unit) : undefined;
+                              updateVariant(meal.localId, ing.localId, v.localId, { unit, ...(food ? scaleNutrition(food, v.quantity, unit) : v.autoNutrition ? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, autoNutrition: false } : {}) });
+                            }}
                             className="col-span-3 h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-bold"
                           >
                             {UNITS.map((u) => (
@@ -1356,7 +1425,9 @@ export function DietPage() {
                           </select>
                         </div>
 
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <details className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-2">
+                          <summary className="cursor-pointer list-none text-[10px] font-semibold text-[var(--text-secondary)]">{hasNutrition(v) ? `${v.calories} kcal · P ${v.protein_g}g · C ${v.carbs_g}g · G ${v.fat_g}g` : findNutritionFood(v.name, v.unit) ? 'Valores zerados para esta quantidade' : 'Macros não identificados · preencher manualmente'} <span className="ml-1 text-emerald-600 dark:text-emerald-400">Ajustar macros</span></summary>
+                        <div className="mt-2 grid grid-cols-4 gap-1.5">
                           <label className="text-[10px] text-[var(--text-muted)]">
                             kcal
                             <input
@@ -1417,6 +1488,7 @@ export function DietPage() {
                             />
                           </label>
                         </div>
+                        </details>
                       </div>
                     ))}
 
