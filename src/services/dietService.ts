@@ -75,6 +75,43 @@ export async function getActiveDiet(userId: string): Promise<Diet | null> {
   return data ? normalizeSupabaseDiet(data) : null;
 }
 
+export async function listDiets(userId: string): Promise<Diet[]> {
+  if (!supabase) {
+    return [...readLocalUserData(userId).diets]
+      .filter((diet) => diet.user_id === userId)
+      .sort((a, b) => Number(b.is_active) - Number(a.is_active) || new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+  }
+  const { data, error } = await supabase
+    .from('diets')
+    .select(`*, diet_meals (*, meal_ingredients (*, ingredient_variants (*)))`)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map(normalizeSupabaseDiet);
+}
+
+export async function getDietById(userId: string, dietId: string): Promise<Diet | null> {
+  if (!supabase) return readLocalUserData(userId).diets.find((diet) => diet.id === dietId && diet.user_id === userId) ?? null;
+  const { data, error } = await supabase
+    .from('diets')
+    .select(`*, diet_meals (*, meal_ingredients (*, ingredient_variants (*)))`)
+    .eq('user_id', userId)
+    .eq('id', dietId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? normalizeSupabaseDiet(data) : null;
+}
+
+export async function deleteDiet(userId: string, dietId: string): Promise<void> {
+  if (!supabase) {
+    const store = readLocalUserData(userId);
+    writeLocalUserData(userId, { ...store, diets: store.diets.filter((diet) => !(diet.id === dietId && diet.user_id === userId)) });
+    return;
+  }
+  const { error } = await supabase.from('diets').delete().eq('user_id', userId).eq('id', dietId);
+  if (error) throw error;
+}
+
 export async function saveDiet(
   userId: string,
   input: SaveDietInput
@@ -176,7 +213,7 @@ export async function saveDiet(
         user_id: userId,
         name: input.name,
         description: input.description,
-        is_active: true,
+        is_active: false,
       })
       .select('*')
       .single();
@@ -236,6 +273,11 @@ export async function saveDiet(
       }
     }
   }
+
+  const { error: activateErr } = await supabase.from('diets').update({ is_active: true }).eq('id', dietId).eq('user_id', userId);
+  if (activateErr) throw activateErr;
+  const { error: deactivateErr } = await supabase.from('diets').update({ is_active: false }).eq('user_id', userId).neq('id', dietId);
+  if (deactivateErr) throw deactivateErr;
 
   const reloaded = await getActiveDiet(userId);
   if (!reloaded) {

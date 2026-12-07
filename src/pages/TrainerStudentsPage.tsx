@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, CalendarDays, Check, ClipboardList, Dumbbell, Plus, Trash2, Utensils, Users } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EmptyState, ErrorState } from '@/components/StateViews';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
+import { friendlyRequestError } from '@/lib/requestErrors';
+import { deleteDiet, getActiveDiet, listDiets } from '@/services/dietService';
+import { getTrainerStudentOverview, listTrainerLinks, type TrainerStudentLink } from '@/services/professionalService';
+import { deleteWorkout, listWorkouts } from '@/services/workoutService';
+import type { Diet, Workout } from '@/types';
+
+type HubTab = 'workouts' | 'diets' | 'progress';
+type DeleteTarget = { type: 'workout'; item: Workout } | { type: 'diet'; item: Diet };
+
+export function TrainerStudentsPage() {
+  const { userId } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedStudentId = searchParams.get('student');
+  const [links, setLinks] = useState<TrainerStudentLink[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<HubTab>('workouts');
+  const [studentName, setStudentName] = useState<string | null>(null);
+  const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [diets, setDiets] = useState<Diet[]>([]);
+  const [overview, setOverview] = useState<Awaited<ReturnType<typeof getTrainerStudentOverview>> | null>(null);
+  const [loadingHub, setLoadingHub] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const acceptedStudents = useMemo(
+    () => links.filter((link) => link.status === 'accepted' && link.trainer_id === userId && link.student_id),
+    [links, userId],
+  );
+
+  const loadLinks = useCallback(async () => {
+    if (!userId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setLinks(await listTrainerLinks());
+    } catch (cause) {
+      setError(friendlyRequestError(cause, 'Não foi possível carregar sua carteira de alunos.'));
+    } finally {
+      setBusy(false);
+    }
+  }, [userId]);
+
+  useEffect(() => { void loadLinks(); }, [loadLinks]);
+
+  const loadHub = useCallback(async (studentId: string) => {
+    setLoadingHub(true);
+    try {
+      const [training, plans, activeDiet, report] = await Promise.all([
+        listWorkouts(studentId), listDiets(studentId), getActiveDiet(studentId), getTrainerStudentOverview(studentId),
+      ]);
+      setWorkouts(training.filter((workout) => !workout.is_archived));
+      setDiets(plans);
+      setOverview(report);
+      setStudentName(report.profile?.name ?? null);
+      if (activeDiet && !plans.some((diet) => diet.id === activeDiet.id)) setDiets([activeDiet, ...plans]);
+    } catch (cause) {
+      showToast({ type: 'error', title: 'Não foi possível abrir o Hub do aluno', description: friendlyRequestError(cause, 'Confira o vínculo e tente novamente.') });
+      setWorkouts([]); setDiets([]); setOverview(null);
+    } finally {
+      setLoadingHub(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (selectedStudentId && acceptedStudents.some((link) => link.student_id === selectedStudentId)) void loadHub(selectedStudentId);
+  }, [acceptedStudents, loadHub, selectedStudentId]);
+
+  async function confirmDelete() {
+    if (!selectedStudentId || !deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      if (deleteTarget.type === 'workout') {
+        await deleteWorkout(selectedStudentId, deleteTarget.item.id);
+        setWorkouts((current) => current.filter((item) => item.id !== deleteTarget.item.id));
+      } else {
+        await deleteDiet(selectedStudentId, deleteTarget.item.id);
+        setDiets((current) => current.filter((item) => item.id !== deleteTarget.item.id));
+      }
+      showToast({ type: 'success', title: deleteTarget.type === 'workout' ? 'Treino excluído' : 'Dieta excluída' });
+      setDeleteTarget(null);
+    } catch (cause) {
+      showToast({ type: 'error', title: 'Não foi possível excluir', description: friendlyRequestError(cause, 'Confira sua conexão e tente novamente.') });
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  if (busy) return <div role="status" aria-label="Carregando carteira de alunos" className="efit-surface h-56 animate-pulse rounded-3xl border" />;
+  if (error) return <ErrorState message={error} onRetry={() => void loadLinks()} />;
+
+  if (selectedStudentId) {
+    const student = acceptedStudents.find((link) => link.student_id === selectedStudentId);
+    if (!student) return <ErrorState message="Este aluno não está mais vinculado à sua carteira." onRetry={() => navigate('/professional/students')} />;
+    const selectedTab = (value: HubTab) => { setTab(value); };
+    return <div className="space-y-5 pb-8">
+      <button type="button" onClick={() => setSearchParams({})} className="touch-target inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-bold"><ArrowLeft className="h-4 w-4"/>Voltar à carteira</button>
+      <header><p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Hub do Aluno</p><h1 className="mt-1 break-all text-2xl font-extrabold">{studentName || student.student_email}</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">Acompanhe planos, frequência e check-ins em um só lugar.</p></header>
+      <nav aria-label="Seções do aluno" className="grid grid-cols-3 gap-2 rounded-2xl bg-[var(--bg-elevated)] p-1">
+        <button type="button" aria-pressed={tab === 'workouts'} onClick={() => selectedTab('workouts')} className={`touch-target rounded-xl px-2 text-xs font-bold sm:text-sm ${tab === 'workouts' ? 'efit-gradient text-zinc-950' : 'text-[var(--text-secondary)]'}`}><Dumbbell className="mr-1 inline h-4 w-4"/>Treinos</button>
+        <button type="button" aria-pressed={tab === 'diets'} onClick={() => selectedTab('diets')} className={`touch-target rounded-xl px-2 text-xs font-bold sm:text-sm ${tab === 'diets' ? 'efit-gradient text-zinc-950' : 'text-[var(--text-secondary)]'}`}><Utensils className="mr-1 inline h-4 w-4"/>Dietas</button>
+        <button type="button" aria-pressed={tab === 'progress'} onClick={() => selectedTab('progress')} className={`touch-target rounded-xl px-1 text-[11px] font-bold sm:text-sm ${tab === 'progress' ? 'efit-gradient text-zinc-950' : 'text-[var(--text-secondary)]'}`}><CalendarDays className="mr-1 inline h-4 w-4"/><span className="sm:hidden">Evolução</span><span className="hidden sm:inline">Evolução & Check-ins</span></button>
+      </nav>
+      {loadingHub ? <div role="status" aria-label="Carregando Hub do aluno" className="efit-surface h-52 animate-pulse rounded-2xl border"/> : <>
+        {tab === 'workouts' && <section aria-label="Treinos do aluno" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold">Treinos prescritos</h2><Link to={`/edit-workout/new?student=${selectedStudentId}`} className="touch-target inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white"><Plus className="h-4 w-4"/>Criar novo</Link></div>
+          {workouts.length === 0 ? <EmptyState icon={<Dumbbell className="h-5 w-5"/>} title="Nenhum treino cadastrado" description="Crie o primeiro treino para este aluno."/> : <div className="grid gap-3 sm:grid-cols-2">{workouts.map((workout) => <article key={workout.id} className="efit-surface space-y-3 rounded-2xl border p-4"><div><h3 className="font-extrabold">{workout.name}</h3><p className="mt-1 text-xs text-[var(--text-secondary)]">{workout.exercises.length} exercícios · {workout.estimated_duration_min} min</p></div><div className="flex flex-wrap gap-2"><Link to={`/edit-workout/${workout.id}?student=${selectedStudentId}`} className="touch-target rounded-lg border px-3 text-xs font-bold">Editar</Link><button type="button" onClick={() => setDeleteTarget({ type: 'workout', item: workout })} className="touch-target inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-3 text-xs font-bold text-red-600"><Trash2 className="h-3.5 w-3.5"/>Excluir</button></div></article>)}</div>}
+        </section>}
+        {tab === 'diets' && <section aria-label="Dietas do aluno" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold">Planos alimentares</h2><Link to={`/diet?student=${selectedStudentId}&new_diet=1`} className="touch-target inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white"><Plus className="h-4 w-4"/>Criar novo</Link></div>
+          {diets.length === 0 ? <EmptyState icon={<Utensils className="h-5 w-5"/>} title="Nenhuma dieta cadastrada" description="Crie o primeiro plano alimentar para este aluno."/> : <div className="grid gap-3 sm:grid-cols-2">{diets.map((diet) => <article key={diet.id} className="efit-surface space-y-3 rounded-2xl border p-4"><div className="flex items-start justify-between gap-2"><div><h3 className="font-extrabold">{diet.name}</h3><p className="mt-1 text-xs text-[var(--text-secondary)]">{diet.meals.length} refeições</p></div>{diet.is_active && <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">Ativa</span>}</div><div className="flex flex-wrap gap-2"><Link to={`/diet?student=${selectedStudentId}&edit_diet=${diet.id}`} className="touch-target rounded-lg border px-3 text-xs font-bold">Editar</Link><button type="button" onClick={() => setDeleteTarget({ type: 'diet', item: diet })} className="touch-target inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-3 text-xs font-bold text-red-600"><Trash2 className="h-3.5 w-3.5"/>Excluir</button></div></article>)}</div>}
+        </section>}
+        {tab === 'progress' && <section aria-label="Evolução e check-ins" className="space-y-4">
+          <h2 className="text-lg font-extrabold">Evolução & Check-ins</h2>
+          {!overview ? <EmptyState icon={<CalendarDays className="h-5 w-5"/>} title="Ainda sem registros" description="A frequência e os check-ins aparecerão aqui conforme o aluno usar os planos."/> : <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3"><div className="efit-surface rounded-2xl border p-4"><p className="text-xs text-[var(--text-secondary)]">Aderência recente</p><strong className="mt-1 block text-2xl">{Math.round(overview.adherence)}%</strong></div><div className="efit-surface rounded-2xl border p-4"><p className="text-xs text-[var(--text-secondary)]">Último peso</p><strong className="mt-1 block text-2xl">{overview.weights.at(-1)?.weight_kg ?? '—'} <small className="text-xs">kg</small></strong></div><div className="efit-surface col-span-2 rounded-2xl border p-4 sm:col-span-1"><p className="text-xs text-[var(--text-secondary)]">Treinos registrados</p><strong className="mt-1 block text-2xl">{overview.days.reduce((sum, day) => sum + day.workouts.length, 0)}</strong></div></div>
+            <div className="efit-surface rounded-2xl border p-4"><h3 className="font-bold">Frequência · últimos dias</h3><div className="mt-3 space-y-2">{overview.days.slice(0, 14).map((day) => <div key={day.date} className="flex items-center gap-3 text-xs"><span className="w-24 shrink-0">{new Date(`${day.date}T12:00:00`).toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})}</span><span className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${day.workouts.length ? 100 : 0}%` }}/></span><span className="w-20 text-right text-[var(--text-secondary)]">{day.workouts.length} treino(s)</span></div>)}</div></div>
+            <div className="efit-surface rounded-2xl border p-4"><h3 className="flex items-center gap-2 font-bold"><ClipboardList className="h-4 w-4"/>Histórico de check-ins</h3>{overview.checkins.length === 0 ? <p className="mt-2 text-sm text-[var(--text-secondary)]">Nenhum check-in enviado ainda.</p> : <ul className="mt-3 space-y-2">{overview.checkins.map((checkin) => <li key={checkin.id} className="rounded-xl bg-[var(--bg-elevated)] p-3 text-sm"><p className="font-bold">{new Date(`${checkin.period_start}T12:00:00`).toLocaleDateString('pt-BR')} · {checkin.period === 'daily' ? 'Diário' : checkin.period === 'weekly' ? 'Semanal' : 'Mensal'}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">Aderência {checkin.adherence ?? '—'}/5 · Bem-estar {checkin.mood ?? '—'}/5</p>{checkin.note && <p className="mt-2 text-xs">{checkin.note}</p>}</li>)}</ul>}</div>
+          </>}
+        </section>}
+      </>}
+      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget?.type === 'workout' ? 'Excluir treino?' : 'Excluir dieta?'} description={`Esta ação remove “${deleteTarget?.item.name ?? ''}” do plano deste aluno.`} loading={deleting} onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()}/>
+    </div>;
+  }
+
+  return <div className="space-y-5 pb-8">
+    <header><p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Área do Personal</p><h1 className="mt-1 text-2xl font-extrabold">Meus Alunos</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">Selecione um aluno para gerenciar planos e acompanhar sua evolução.</p></header>
+    {acceptedStudents.length === 0 ? <EmptyState icon={<Users className="h-5 w-5"/>} title="Sua carteira está vazia" description="Alunos vinculados aparecerão aqui depois que aceitarem seu convite."/> : <div data-testid="trainer-student-cards" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{acceptedStudents.map((student) => <button key={student.id} type="button" onClick={() => { setTab('workouts'); setStudentName(null); setSearchParams({ student: student.student_id! }); }} className="efit-surface flex min-h-28 items-center gap-3 rounded-2xl border p-4 text-left transition hover:border-emerald-500/50 hover:bg-emerald-500/5"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5"/></span><span className="min-w-0"><strong className="block truncate text-sm">{student.student_email}</strong><span className="mt-1 block text-xs text-[var(--text-secondary)]">Vinculado · abrir acompanhamento</span></span></button>)}</div>}
+  </div>;
+}

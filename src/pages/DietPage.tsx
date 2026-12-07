@@ -14,7 +14,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
@@ -30,6 +30,7 @@ import { useToast } from '@/hooks/useToast';
 import { recordAppActivity } from '@/services/activityService';
 import {
   getActiveDiet,
+  getDietById,
   saveDiet,
   type SaveDietMealInput,
 } from '@/services/dietService';
@@ -248,6 +249,8 @@ export function DietPage() {
   const [searchParams] = useSearchParams();
   const { userId: authUserId, profile, supabaseUser } = useAuth();
   const managedStudentId = searchParams.get('student');
+  const editDietId = searchParams.get('edit_diet');
+  const createDietFromPortal = searchParams.get('new_diet') === '1';
   const isManagedView = Boolean(managedStudentId && managedStudentId !== authUserId);
   const canEditPlan = profile?.account_type !== 'student' || supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
   const userId = managedStudentId || authUserId;
@@ -296,6 +299,8 @@ export function DietPage() {
 
   // Editor de dieta
   const [editing, setEditing] = useState(false);
+  const [editorDietId, setEditorDietId] = useState<string | null>(null);
+  const autoOpenedEditor = useRef<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editMeals, setEditMeals] = useState<EditableMeal[]>([]);
@@ -336,7 +341,7 @@ export function DietPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await getActiveDiet(userId);
+      const data = editDietId ? await getDietById(userId, editDietId) : await getActiveDiet(userId);
       setDiet(data);
       setSelectedOptions({});
       setSelectedVariants({});
@@ -359,11 +364,23 @@ export function DietPage() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [editDietId, userId]);
 
   useEffect(() => {
     void loadDiet();
   }, [loadDiet]);
+
+  useEffect(() => {
+    const editorKey = editDietId ?? (createDietFromPortal ? '__new_diet__' : null);
+    if (!editorKey) {
+      autoOpenedEditor.current = null;
+      return;
+    }
+    if (loading || autoOpenedEditor.current === editorKey) return;
+    if (editDietId && diet?.id !== editDietId) return;
+    autoOpenedEditor.current = editorKey;
+    openEditor(editDietId ? diet : null);
+  }, [createDietFromPortal, diet, editDietId, loading]);
 
   useEffect(() => {
     if (!userId) {
@@ -631,6 +648,7 @@ export function DietPage() {
 
   function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
     if (!canEditPlan) return;
+    setEditorDietId(sourceDiet?.id ?? null);
     setEditorError(null);
     setSeparateCarbohydrates(false);
     setFoodSearch({});
@@ -951,7 +969,7 @@ export function DietPage() {
     setSaving(true);
     try {
       const saved = await saveDiet(userId, {
-        id: diet?.id,
+        id: editorDietId ?? undefined,
         name: editName.trim(),
         description: editDescription.trim() || null,
         meals: mealsPayload,
@@ -963,6 +981,7 @@ export function DietPage() {
         title: 'Dieta salva!',
         description: `"${saved.name}" atualizada com sucesso.`,
       });
+      if (managedStudentId && (editDietId || createDietFromPortal)) navigate(`/professional/students?student=${encodeURIComponent(managedStudentId)}`);
     } catch (err) {
       showToast({
         type: 'error',

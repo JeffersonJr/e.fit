@@ -13,9 +13,9 @@ import {
   TrendingUp,
   Utensils,
   Stethoscope,
+  ShieldCheck,
 } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
-import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
@@ -23,6 +23,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { StreakCelebration } from './StreakCelebration';
+import { useRoleView, type RoleView } from '@/hooks/useRoleView';
 
 const PRIMARY_NAV = [
   { to: '/app', label: 'Início', icon: Home, end: true },
@@ -45,17 +46,29 @@ const SECONDARY_NAV = [
   { to: '/feedback', label: 'Feedback', icon: MessageSquareText },
 ];
 
+const ROLE_LABELS: Record<RoleView, string> = { admin: 'Admin', personal: 'Personal', student: 'Aluno', user: 'Usuário padrão' };
+
 const INSTITUTIONAL_SITE_URL = 'https://efit.evolves.site';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { supabaseUser, isLocalFallback, profile } = useAuth();
   const location = useLocation();
   const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
-  const [previewRole, setPreviewRole] = useState<'user' | 'personal' | 'student'>('user');
-  const visibleRole = isAdmin ? previewRole : profile?.account_type ?? 'user';
+  const [visibleRole, changeRoleView] = useRoleView(isAdmin, profile?.account_type ?? 'user');
   const canEditPlans = visibleRole !== 'student';
-  const canUseProfessionalPortal = visibleRole === 'personal' || visibleRole === 'student';
+  const canUseProfessionalPortal = visibleRole === 'admin' || visibleRole === 'personal' || visibleRole === 'student';
   const portalLabel = visibleRole === 'student' ? 'Meu acompanhamento' : 'Alunos e anúncios';
+  const roleShortcuts = visibleRole === 'personal'
+    ? [{ to: '/professional/students', label: 'Meus Alunos', icon: Users }, { to: '/professional/showcase', label: 'Minha Vitrine & Anúncios', icon: Stethoscope }]
+    : visibleRole === 'student'
+      ? [{ to: '/student', label: 'Meu Acompanhamento', icon: Stethoscope }]
+      : [];
+
+  function roleSelector(className: string) {
+    return <select aria-label="Alternador de Visão" value={visibleRole} onChange={(event) => changeRoleView(event.target.value as RoleView)} className={className}>
+      <option value="admin">Admin</option><option value="personal">Personal</option><option value="student">Aluno</option><option value="user">Usuário</option>
+    </select>;
+  }
 
   async function openInstitutionalSite(event: MouseEvent<HTMLAnchorElement>) {
     if (!Capacitor.isNativePlatform()) return;
@@ -107,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               Acompanhamento & App
             </p>
             <div className="mt-2 space-y-1">
-              {SECONDARY_NAV.filter((item) => item.to !== '/professional' || canUseProfessionalPortal).map((item) => {
+              {(visibleRole === 'admin' ? [{ to: '/dashboardefit', label: 'Painel Admin', icon: ShieldCheck }, ...SECONDARY_NAV] : SECONDARY_NAV).filter((item) => item.to !== '/professional' || canUseProfessionalPortal).map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
@@ -132,7 +145,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
-          {isAdmin && <label className="block px-1 text-[11px] font-semibold text-[var(--text-secondary)]">Alternador de Visão<select aria-label="Alternador de Visão" value={previewRole} onChange={(event) => setPreviewRole(event.target.value as typeof previewRole)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-primary)]"><option value="user">Usuário</option><option value="personal">Personal</option><option value="student">Aluno</option></select><span className="mt-1 block text-[10px] text-[var(--text-muted)]">Prévia visual; suas permissões administrativas permanecem ativas.</span></label>}
+          {isAdmin && visibleRole !== 'admin' && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-[var(--text-primary)]"><p>Modo Visualização: <strong>{ROLE_LABELS[visibleRole]}</strong></p><button type="button" onClick={() => changeRoleView('admin')} className="touch-target mt-1 font-bold text-amber-700 underline dark:text-amber-300">Voltar ao Admin</button></div>}
+          {isAdmin && <label className="block px-1 text-[11px] font-semibold text-[var(--text-secondary)]">Alternador de Visão{roleSelector('touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-primary)]')}<span className="mt-1 block text-[10px] text-[var(--text-muted)]">Prévia visual; permissões administrativas permanecem ativas.</span></label>}
           <a href={INSTITUTIONAL_SITE_URL} target="_blank" rel="noopener noreferrer" onClick={openInstitutionalSite} className="touch-target flex items-center gap-2 rounded-xl px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-emerald-600 dark:hover:text-emerald-400">
             <Info className="h-4 w-4" aria-hidden="true" /> Site institucional
           </a>
@@ -153,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandLogo size="sm" />
         </Link>
         <div className="flex items-center gap-2">
-          {isAdmin && <select aria-label="Alternador de Visão" value={previewRole} onChange={(event) => setPreviewRole(event.target.value as typeof previewRole)} className="touch-target max-w-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 text-[10px] text-[var(--text-primary)]"><option value="user">Usuário</option><option value="personal">Personal</option><option value="student">Aluno</option></select>}
+          {isAdmin && roleSelector('touch-target max-w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 text-[10px] text-[var(--text-primary)]')}
           <Link
             to="/feedback"
             state={{ sourceRoute: location.pathname }}
@@ -161,7 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             title="Feedback"
             className="touch-target flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-semibold text-[var(--text-secondary)] hover:text-emerald-500"
           >
-            <MessageSquareText className="h-4 w-4" aria-hidden="true" /><span>Feedback</span>
+            <MessageSquareText className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Feedback</span>
           </Link>
           <Link
             to="/profile"
@@ -173,6 +187,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
           <ThemeToggle compact />
         </div>
+        {isAdmin && visibleRole !== 'admin' && <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-[var(--text-primary)]"><span>Modo Visualização: <strong>{ROLE_LABELS[visibleRole]}</strong></span><button type="button" onClick={() => changeRoleView('admin')} className="touch-target shrink-0 rounded-lg px-2 font-bold text-amber-700 underline dark:text-amber-300">Voltar ao Admin</button></div>}
+        {roleShortcuts.length > 0 && <nav aria-label="Atalhos de perfil" className={`mt-2 grid gap-2 pb-1 ${roleShortcuts.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>{roleShortcuts.map(({ to, label, icon: Icon }) => <Link key={to} to={to} className="touch-target inline-flex min-w-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-2 text-center text-xs font-bold text-[var(--text-primary)]"><Icon className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true"/><span>{label}</span></Link>)}</nav>}
       </header>
 
       {/* Área de conteúdo principal com margens laterais confortáveis */}

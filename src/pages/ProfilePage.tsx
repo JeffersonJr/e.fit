@@ -563,9 +563,13 @@ export function ProfilePage() {
             <input type="checkbox" checked={pushDraft.inactivity_enabled} disabled={pushSaving} onChange={(event) => setPushDraft((value) => ({ ...value, inactivity_enabled: event.target.checked }))} className="mt-1 h-4 w-4 accent-emerald-500" />
             <span><span className="block text-sm font-bold text-[var(--text-primary)]">Avisos de inatividade</span><span className="mt-0.5 block text-xs text-[var(--text-secondary)]">No 4º, 8º e 14º dia sem atividade válida. Cada marco é enviado uma vez por período.</span></span>
           </label>
+          <label className="flex items-start gap-3 rounded-2xl border border-sky-500/20 bg-sky-500/5 p-3">
+            <input type="checkbox" checked={pushDraft.push_notifications_enabled} disabled={pushSaving} onChange={(event) => setPushDraft((value) => ({ ...value, push_notifications_enabled: event.target.checked }))} className="mt-1 h-4 w-4 accent-sky-500" />
+            <span><span className="block text-sm font-bold text-[var(--text-primary)]">Ativar Push remoto neste aparelho</span><span className="mt-0.5 block text-xs text-[var(--text-secondary)]">É separado do horário do lembrete. Android precisa de Firebase configurado; iOS precisa de APNs. Sem essa configuração, o horário permanece salvo e o app não tenta inicializar o serviço nativo.</span></span>
+          </label>
           {pushError && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-300">{pushError}</p>}
           {pushMessage && <p role="status" className="rounded-xl bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">{pushMessage}</p>}
-          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">O navegador ou aparelho pedirá permissão na primeira ativação. No Android/iOS, o envio também depende da configuração Firebase/APNs do app; no navegador, o endereço precisa usar HTTPS.</p>
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">O horário diário é salvo no seu perfil. A entrega de notificações depende de Push remoto habilitado e da configuração Firebase/APNs no build. No navegador, o endereço precisa usar HTTPS.</p>
           <button type="submit" disabled={pushSaving} className="touch-target inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-4 text-xs font-bold text-[var(--text-primary)] disabled:opacity-50">{pushSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}{pushSaving ? 'Salvando…' : 'Salvar notificações'}</button>
         </form> : <p className="rounded-xl bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-secondary)]">Entre com uma conta sincronizada para configurar notificações e salvar essas preferências.</p>}
       </section>

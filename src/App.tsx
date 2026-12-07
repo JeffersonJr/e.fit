@@ -35,6 +35,8 @@ import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { SocialPage } from '@/pages/SocialPage';
 import { ProfessionalsPage } from '@/pages/ProfessionalsPage';
 import { ProfessionalPortalPage } from '@/pages/ProfessionalPortalPage';
+import { TrainerStudentsPage } from '@/pages/TrainerStudentsPage';
+import { StudentPortalPage } from '@/pages/StudentPortalPage';
 
 function DashboardEntry() {
   const { onboardingDone } = useAuth();
@@ -105,7 +107,26 @@ function ProfessionalEntry() {
   const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
   const profileBelongsToSession = profile?.id === supabaseUser?.id;
   if (!isAdmin && (!profileBelongsToSession || (profile?.account_type !== 'personal' && profile?.account_type !== 'student'))) return <Navigate to="/app" replace />;
+  if (!isAdmin && profile?.account_type === 'student') return <Navigate to="/student" replace />;
   return <WithShell><ProfessionalPortalPage /></WithShell>;
+}
+
+function ProfessionalSectionEntry({ section }: { section: 'students' | 'showcase' }) {
+  const { profile, supabaseUser, loading } = useAuth();
+  if (loading) return <LoadingState message="Validando permissões…" />;
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  if (!isAdmin && (profile?.id !== supabaseUser?.id || profile?.account_type !== 'personal')) return <Navigate to="/app" replace />;
+  return section === 'students'
+    ? <WithShell><TrainerStudentsPage /></WithShell>
+    : <WithShell><ProfessionalPortalPage initialSection={section} /></WithShell>;
+}
+
+function StudentEntry() {
+  const { profile, supabaseUser, loading } = useAuth();
+  if (loading) return <LoadingState message="Abrindo seu acompanhamento…" />;
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  if (!isAdmin && (profile?.id !== supabaseUser?.id || profile?.account_type !== 'student')) return <Navigate to="/app" replace />;
+  return <WithShell><StudentPortalPage /></WithShell>;
 }
 
 export function App() {
@@ -127,6 +148,9 @@ export function App() {
                 <Route path="/social" element={<WithShell><SocialPage /></WithShell>} />
                 <Route path="/professionals" element={<WithShell><ProfessionalsPage /></WithShell>} />
                 <Route path="/professional" element={<ProfessionalEntry />} />
+                <Route path="/professional/students" element={<ProfessionalSectionEntry section="students" />} />
+                <Route path="/professional/showcase" element={<ProfessionalSectionEntry section="showcase" />} />
+                <Route path="/student" element={<StudentEntry />} />
                 <Route
                   path="/workouts"
                   element={

@@ -6,6 +6,7 @@ export interface PushPreferences {
   reminders_enabled: boolean;
   reminder_time: string;
   inactivity_enabled: boolean;
+  push_notifications_enabled: boolean;
   timezone: string;
 }
 
@@ -13,6 +14,7 @@ export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
   reminders_enabled: false,
   reminder_time: '19:00',
   inactivity_enabled: false,
+  push_notifications_enabled: false,
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
 };
 
@@ -45,8 +47,10 @@ async function registerWebPush(userDeviceId: string) {
 }
 
 async function registerNativePush(userDeviceId: string) {
-  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('PushNotifications')) {
-    throw new Error('O serviço de notificações nativas não está disponível neste aparelho.');
+  // Android's PushNotifications.register() initializes Firebase internally.
+  // A project without google-services.json must never reach that native call.
+  if (import.meta.env.VITE_NATIVE_PUSH_ENABLED !== 'true' || !Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('PushNotifications')) {
+    throw new Error('Push remoto não está configurado neste build. Suas preferências e horários foram salvos.');
   }
   let permission;
   try {
@@ -113,7 +117,7 @@ export async function unregisterPushDevice() {
 
 export async function loadPushPreferences(userId: string): Promise<PushPreferences> {
   if (!supabase || !userId) return DEFAULT_PUSH_PREFERENCES;
-  const { data, error } = await supabase.from('push_preferences').select('reminders_enabled,reminder_time,inactivity_enabled,timezone').eq('user_id', userId).maybeSingle();
+  const { data, error } = await supabase.from('push_preferences').select('reminders_enabled,reminder_time,inactivity_enabled,push_notifications_enabled,timezone').eq('user_id', userId).maybeSingle();
   if (error) throw error;
   return data ? { ...DEFAULT_PUSH_PREFERENCES, ...data, reminder_time: String(data.reminder_time).slice(0, 5) } : DEFAULT_PUSH_PREFERENCES;
 }
@@ -124,9 +128,9 @@ export async function savePushPreferences(userId: string, preferences: PushPrefe
   const { error } = await supabase.from('push_preferences').upsert(values, { onConflict: 'user_id' });
   if (error) throw error;
   try {
-    if (preferences.reminders_enabled || preferences.inactivity_enabled) await registerPushDevice();
+    if (preferences.push_notifications_enabled) await registerPushDevice();
     else await unregisterPushDevice();
-    return { deliveryWarning: null };
+    return { deliveryWarning: preferences.push_notifications_enabled ? null : 'Preferências e horário salvos. Ative Push remoto para receber avisos neste dispositivo.' };
   } catch {
     // Keep the saved schedule even if the native plugin or device permission
     // is unavailable; callers can explain that delivery still needs setup.

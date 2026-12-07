@@ -85,6 +85,9 @@ test('Personal acessa carteira e painel de acompanhamento', async ({ page }) => 
   await page.goto('/professional');
   await expect(page).toHaveURL(/\/professional/);
   await expect(page.getByRole('heading', { name: /portal de profissionais/i })).toBeVisible();
+  await page.goto('/professional/students');
+  await expect(page.getByRole('heading', { name: 'Meus Alunos' })).toBeVisible();
+  await expect(page.getByTestId('trainer-student-cards').or(page.getByText('Sua carteira está vazia'))).toBeVisible();
   for (const route of ['/create', '/create/import', '/create/ai', '/create/ai/workout', '/create/ai/diet', '/create/ai/combined']) {
     await page.goto(route);
     await expect(page).toHaveURL(new RegExp(`${route}(?:$|[?#])`));
@@ -95,10 +98,15 @@ test('Personal acessa carteira e painel de acompanhamento', async ({ page }) => 
 test('Aluno acompanha o plano e não acessa edição de prescrição', async ({ page }) => {
   requireAccount('student');
   await login(page, accounts.student);
+  await page.goto('/student');
+  await expect(page).toHaveURL(/\/student/);
+  await expect(page.getByTestId('student-consumption-view')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Meu Acompanhamento' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Treino de hoje' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Plano alimentar' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/Prescrever treino|Criar novo|Editar dieta|Perfil profissional e vitrine/i);
   await page.goto('/professional');
-  await expect(page).toHaveURL(/\/professional/);
-  await expect(page.getByRole('heading', { name: 'Acompanhamento profissional' })).toBeVisible();
-  await expect(page.locator('body')).not.toContainText('Perfil profissional e vitrine');
+  await expect(page).toHaveURL(/\/student/);
   for (const route of ['/create', '/create/import', '/create/ai', '/create/ai/workout', '/create/ai/diet', '/create/ai/combined', '/edit-workout/new']) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/app/);
@@ -125,6 +133,61 @@ test('Admin mantém acesso ao painel e portal profissional', async ({ page }) =>
   await expect(primaryNavigation.getByRole('link', { name: 'Criar' })).toHaveCount(0);
   await roleSwitcher.selectOption('user');
   await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toHaveCount(0);
+  await roleSwitcher.selectOption('admin');
+  await page.goto('/app');
+  await expect(page.locator('aside').getByLabel('Alternador de Visão')).toHaveValue('admin');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileRoleSwitcher = page.getByRole('banner').getByLabel('Alternador de Visão');
+  await mobileRoleSwitcher.selectOption('personal');
+  const quickLinks = page.getByRole('navigation', { name: 'Atalhos de perfil' });
+  await expect(quickLinks.getByRole('link', { name: 'Meus Alunos' })).toBeVisible();
+  await expect(quickLinks.getByRole('link', { name: 'Minha Vitrine & Anúncios' })).toBeVisible();
+  await page.getByRole('button', { name: 'Voltar ao Admin' }).click();
+  await expect(mobileRoleSwitcher).toHaveValue('admin');
+});
+
+test('Personal abre o Hub do aluno ao selecionar um card da carteira', async ({ page }) => {
+  requireAccount('personal');
+  await login(page, accounts.personal);
+  await page.goto('/professional/students');
+  await expect(page.getByRole('heading', { name: 'Meus Alunos' })).toBeVisible();
+  const cards = page.getByTestId('trainer-student-cards').getByRole('button');
+  test.skip(await cards.count() === 0, 'Vincule ao menos um aluno aceito à conta E2E_PERSONAL para testar a abertura do Hub.');
+  await cards.first().click();
+  await expect(page.getByRole('heading', { name: /Hub do Aluno/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Seções do aluno' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Treinos/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /Dietas/ }).click();
+  await expect(page.getByRole('heading', { name: 'Planos alimentares' })).toBeVisible();
+  await page.getByRole('button', { name: /Evolução/ }).click();
+  await expect(page.getByRole('heading', { name: 'Evolução & Check-ins' })).toBeVisible();
+});
+
+test('Slider de água atualiza o total diário com a meta escolhida', async ({ page }) => {
+  requireAccount('user');
+  await login(page, accounts.user);
+  await page.goto('/app');
+  const slider = page.getByRole('slider', { name: 'Consumo de água hoje' });
+  await expect(slider).toBeVisible();
+  const max = Number(await slider.getAttribute('max'));
+  expect(max).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: /250 ml|500 ml|Estornar/i })).toHaveCount(0);
+  let rpcBody: { p_amount_ml?: number } | null = null;
+  await page.route('**/rest/v1/rpc/set_water_intake_total', async (route) => {
+    rpcBody = route.request().postDataJSON() as { p_amount_ml?: number };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: String(max) });
+  });
+  const write = page.waitForRequest((request) => request.url().includes('/rest/v1/rpc/set_water_intake_total') && request.method() === 'POST');
+  await slider.evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, max);
+  await write;
+  await expect.poll(() => rpcBody?.p_amount_ml).toBe(max);
+  await expect(page.getByText(new RegExp(`${max}\\s*ml\\s*de\\s*${max}\\s*ml`, 'i'))).toBeVisible();
 });
 
 test('Núcleo de IA aparece na Home e acompanha geração até sucesso', async ({ page }) => {
@@ -309,7 +372,7 @@ test('Aluno tem formulário de feedback em periodicidades diária, semanal e men
   requireAccount('student');
   test.skip(process.env.E2E_STUDENT_LINKED !== '1', 'A conta de aluno precisa ter convite de Personal aceito; defina E2E_STUDENT_LINKED=1 após preparar o vínculo QA.');
   await login(page, accounts.student);
-  await page.goto('/professional');
+  await page.goto('/student');
   const frequency = page.getByLabel('Periodicidade');
   await expect(frequency).toBeVisible();
   await expect(frequency.locator('option')).toHaveCount(3);
