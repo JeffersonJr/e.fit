@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lookupAndLinkInstagramGym, normalizeInstagramHandle } from '../../src/services/instagramGymLookup.ts';
+import { lookupAndLinkInstagramGym, normalizeInstagramHandle, previewInstagramGym } from '../../src/services/instagramGymLookup.ts';
 import { validateSocialText } from '../../src/services/socialValidation.ts';
 import { generateAiWorkoutRoutine } from '../../src/services/aiWorkoutGenerator.ts';
 
@@ -26,7 +26,7 @@ test('lookup retorna a academia e envia o handle normalizado à Edge Function', 
     rpc: async () => assert.fail('RPC fallback não deveria ser chamado'),
   };
   assert.deepEqual(await lookupAndLinkInstagramGym(client, '@Fit.Academy'), gym);
-  assert.deepEqual(call, ['instagram-gym-lookup', { body: { handle: 'fit.academy' } }]);
+  assert.deepEqual(call, ['instagram-gym-lookup', { body: { handle: 'fit.academy', action: 'link' } }]);
 });
 
 test('falha da Edge Function salva pelo RPC seguro usando o handle como fallback', async () => {
@@ -45,6 +45,27 @@ test('falha de rede na Edge Function também tenta o fallback local', async () =
     rpc: async () => ({ data: [gym], error: null }),
   };
   assert.deepEqual(await lookupAndLinkInstagramGym(client, 'fit.academy'), gym);
+});
+
+test('prévia consulta metadados sem vincular e envia ação preview', async () => {
+  let request;
+  const preview = { instagram_handle: 'fit.academy', display_name: 'Fit Academy', logo_url: 'https://cdn.example/logo.png', metadata_source: 'provider' };
+  const client = {
+    functions: { invoke: async (...args) => { request = args; return { data: { gym: preview, linked: false }, error: null }; } },
+    rpc: async () => assert.fail('Preview não deve criar vínculo'),
+  };
+  assert.deepEqual(await previewInstagramGym(client, '@Fit.Academy'), preview);
+  assert.deepEqual(request, ['instagram-gym-lookup', { body: { handle: 'fit.academy', action: 'preview' } }]);
+});
+
+test('prévia preserva a possibilidade de confirmar pelo handle quando lookup externa falha', async () => {
+  const client = {
+    functions: { invoke: async () => { throw new TypeError('CORS failed'); } },
+    rpc: async () => assert.fail('Preview não deve invocar RPC de vínculo'),
+  };
+  assert.deepEqual(await previewInstagramGym(client, '@FIT.ACADEMY'), {
+    instagram_handle: 'fit.academy', display_name: '@fit.academy', logo_url: null, metadata_source: 'fallback',
+  });
 });
 
 test('falha de lookup e RPC vira mensagem amigável sem detalhe técnico', async () => {

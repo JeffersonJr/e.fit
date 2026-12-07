@@ -104,7 +104,7 @@ function ProfessionalEntry() {
   if (loading) return <LoadingState message="Validando permissões…" />;
   const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
   const profileBelongsToSession = profile?.id === supabaseUser?.id;
-  if (!isAdmin && (!profileBelongsToSession || profile?.account_type !== 'personal')) return <Navigate to="/app" replace />;
+  if (!isAdmin && (!profileBelongsToSession || (profile?.account_type !== 'personal' && profile?.account_type !== 'student'))) return <Navigate to="/app" replace />;
   return <WithShell><ProfessionalPortalPage /></WithShell>;
 }
 

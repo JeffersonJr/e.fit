@@ -5,10 +5,11 @@ export interface InstagramGym {
   logo_url: string | null;
   metadata_source: 'fallback' | 'provider' | 'manual';
 }
+export type InstagramGymPreview = Omit<InstagramGym, 'id'> & { id?: string };
 
 interface GymLookupClient {
   functions: {
-    invoke(name: string, options: { body: { handle: string } }): PromiseLike<{ data: { gym?: InstagramGym } | null; error: unknown | null }>;
+    invoke(name: string, options: { body: { handle: string; action?: 'preview' | 'link' } }): PromiseLike<{ data: { gym?: InstagramGymPreview } | null; error: unknown | null }>;
   };
   rpc(name: string, args: { p_handle: string }): PromiseLike<{ data: InstagramGym | InstagramGym[] | null; error: unknown | null }>;
 }
@@ -26,8 +27,8 @@ export function normalizeInstagramHandle(value: string): string {
 export async function lookupAndLinkInstagramGym(client: GymLookupClient, value: string): Promise<InstagramGym> {
   const handle = normalizeInstagramHandle(value);
   try {
-    const { data, error } = await client.functions.invoke('instagram-gym-lookup', { body: { handle } });
-    if (!error && data?.gym?.id) return data.gym;
+    const { data, error } = await client.functions.invoke('instagram-gym-lookup', { body: { handle, action: 'link' } });
+    if (!error && data?.gym?.id) return { ...data.gym, id: data.gym.id };
   } catch {
     // A network/CORS failure must not prevent linking a gym by its public handle.
   }
@@ -41,4 +42,15 @@ export async function lookupAndLinkInstagramGym(client: GymLookupClient, value: 
     // The caller receives a friendly, stable message without leaking backend details.
   }
   throw new Error('Não foi possível salvar esta academia agora. Confira o @handle e tente novamente.');
+}
+
+export async function previewInstagramGym(client: GymLookupClient, value: string): Promise<InstagramGymPreview> {
+  const handle = normalizeInstagramHandle(value);
+  try {
+    const { data, error } = await client.functions.invoke('instagram-gym-lookup', { body: { handle, action: 'preview' } });
+    if (!error && data?.gym) return data.gym;
+  } catch {
+    // A preview is optional metadata. The handle itself remains a safe preview.
+  }
+  return { instagram_handle: handle, display_name: `@${handle}`, logo_url: null, metadata_source: 'fallback' };
 }

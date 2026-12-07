@@ -42,8 +42,7 @@ async function moderate(text: string, mediaPath?: string): Promise<Decision> {
   }
 }
 
-Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: cors });
+async function handleSocialRequest(request: Request): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return json({ error: 'Unauthorized' }, 401);
@@ -62,6 +61,8 @@ Deno.serve(async (request) => {
     if (kind !== 'treino' && kind !== 'dieta') return json({ error: 'Escolha se a publicação é sobre treino ou dieta.' }, 400);
     if (caption.length > 1000) return json({ error: 'A legenda aceita até 1.000 caracteres.' }, 400);
     if (!mediaPath.startsWith(`${userId}/`) || mediaPath.includes('..') || mediaPath.includes('\\')) return json({ error: 'Arquivo de imagem inválido.' }, 400);
+    const { error: mediaError } = await db.storage.from('social-media').createSignedUrl(mediaPath, 60);
+    if (mediaError) return json({ error: 'A foto não foi recebida corretamente. Envie a imagem novamente.' }, 400);
     if (gymId) {
       const { data: link } = await db.from('user_gyms').select('gym_id').eq('user_id', userId).eq('gym_id', gymId).maybeSingle();
       if (!link) return json({ error: 'A academia escolhida não está vinculada ao seu perfil.' }, 403);
@@ -113,4 +114,14 @@ Deno.serve(async (request) => {
   }
 
   return json({ error: 'Ação desconhecida.' }, 400);
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  try {
+    return await handleSocialRequest(request);
+  } catch (error) {
+    console.error('[social-content] Request failed.', error);
+    return json({ error: 'Não foi possível concluir esta ação no Social. Tente novamente.' }, 500);
+  }
 });

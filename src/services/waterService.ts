@@ -29,6 +29,19 @@ export async function addWaterIntake(userId: string, amountMl: number): Promise<
   return { ...today, amountMl: Number(data ?? next) };
 }
 
+export async function removeWaterIntake(userId: string, amountMl = 250): Promise<WaterIntakeToday> {
+  if (!Number.isInteger(amountMl) || amountMl < 1 || amountMl > 5000) throw new Error('Informe uma quantidade de água válida para estornar.');
+  const today = await getWaterIntakeToday(userId);
+  const next = Math.max(0, today.amountMl - amountMl);
+  if (!supabase) {
+    localStorage.setItem(key(userId, today.date), String(next));
+    return { ...today, amountMl: next };
+  }
+  const { data, error } = await supabase.rpc('adjust_water_intake', { p_local_date: today.date, p_delta_ml: -amountMl });
+  if (error) throw error;
+  return { ...today, amountMl: Number(data ?? next) };
+}
+
 export async function getDietActionDates(userId: string): Promise<string[]> {
   if (!supabase) {
     try { return JSON.parse(localStorage.getItem(`efit-diet-days:${userId}`) ?? '[]') as string[]; } catch { return []; }

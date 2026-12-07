@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Building2, Check, MapPin, Plus, Trash2, Users, UserRound } from 'lucide-react';
+import { Building2, Check, LoaderCircle, MapPin, Search, Trash2, Users, UserRound } from 'lucide-react';
 import type { Profile } from '@/types';
 import { useToast } from '@/hooks/useToast';
-import { discoverTrainingPartners, linkInstagramGym, listMyGyms, loadMyConnections, loadSocialCounts, saveSocialProfile, unlinkGym, type PartnerGym, type SocialPerson } from '@/services/socialService';
+import { discoverTrainingPartners, linkInstagramGym, listMyGyms, loadMyConnections, loadSocialCounts, previewInstagramGym, saveSocialProfile, unlinkGym, type PartnerGym, type SocialPerson } from '@/services/socialService';
+import type { InstagramGymPreview } from '@/services/instagramGymLookup';
 
 const FOCUS_OPTIONS = ['Hipertrofia','Força','Resistência','Emagrecimento','Condicionamento','Mobilidade','Corrida','Iniciante'];
 
@@ -32,6 +33,9 @@ export function ProfileSocialSettings({ userId, profile, onSaved }: { userId: st
   const [saving, setSaving] = useState(false);
   const [handle, setHandle] = useState('');
   const [linking, setLinking] = useState(false);
+  const [searchingGym, setSearchingGym] = useState(false);
+  const [gymPreview, setGymPreview] = useState<InstagramGymPreview | null>(null);
+  const [previewImageFailed, setPreviewImageFailed] = useState(false);
   const [gyms, setGyms] = useState<PartnerGym[]>([]);
   const [counts, setCounts] = useState({ followers: 0, following: 0 });
   const [connectionKind, setConnectionKind] = useState<'followers' | 'following' | null>(null);
@@ -56,13 +60,23 @@ export function ProfileSocialSettings({ userId, profile, onSaved }: { userId: st
 
   function toggleFocus(value: string) { setFocus((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]); }
 
-  async function addGym(event: FormEvent) {
-    event.preventDefault(); if (!handle.trim() || linking) return;
+  async function searchGym(event: FormEvent) {
+    event.preventDefault(); if (!handle.trim() || searchingGym || linking) return;
+    setSearchingGym(true); setGymPreview(null); setPreviewImageFailed(false);
+    try {
+      const preview = await previewInstagramGym(handle);
+      setGymPreview(preview);
+    } catch (error) { showToast({ type: 'error', title: 'Não foi possível buscar este perfil', description: error instanceof Error ? error.message : 'Confira o @handle e tente novamente.' }); }
+    finally { setSearchingGym(false); }
+  }
+
+  async function confirmGymLink() {
+    if (!gymPreview || linking) return;
     setLinking(true);
     try {
-      const gym = await linkInstagramGym(handle);
+      const gym = await linkInstagramGym(gymPreview.instagram_handle);
       setGyms((current) => [gym, ...current.filter((item) => item.id !== gym.id)]);
-      setHandle('');
+      setHandle(''); setGymPreview(null);
       showToast({ type: 'success', title: 'Academia vinculada ao perfil.', description: gym.metadata_source === 'fallback' ? 'A identificação ficou salva pelo @handle; nome e logo podem sincronizar depois.' : gym.display_name });
     } catch (error) { showToast({ type: 'error', title: 'Não foi possível vincular a academia', description: error instanceof Error ? error.message : 'Confira o @handle e tente novamente.' }); }
     finally { setLinking(false); }
@@ -104,7 +118,8 @@ export function ProfileSocialSettings({ userId, profile, onSaved }: { userId: st
 
     <div className="border-t border-[var(--border-subtle)] pt-4">
       <div className="flex items-center justify-between gap-2"><div><h3 className="text-xs font-extrabold uppercase tracking-wide text-[var(--text-secondary)]">Academias onde você treina</h3><p className="mt-1 text-xs text-[var(--text-muted)]">Adicione o @handle público da academia.</p></div><button type="button" onClick={() => void discover()} className="rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold">Ver parceiros</button></div>
-      <form onSubmit={(event) => void addGym(event)} className="mt-3 flex gap-2"><input value={handle} onChange={(event) => setHandle(event.target.value)} maxLength={31} placeholder="@academia" aria-label="Handle do Instagram da academia" className="touch-target min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm"/><button disabled={linking || !handle.trim()} className="touch-target efit-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold text-zinc-950 disabled:opacity-50">{linking ? 'Buscando…' : <><Plus className="h-4 w-4"/>Vincular</>}</button></form>
+      <form onSubmit={(event) => void searchGym(event)} className="mt-3 flex gap-2"><input value={handle} onChange={(event) => { setHandle(event.target.value); setGymPreview(null); }} maxLength={31} placeholder="@academia" aria-label="Handle do Instagram da academia" className="touch-target min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm"/><button disabled={searchingGym || linking || !handle.trim()} className="touch-target efit-gradient inline-flex shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-bold text-zinc-950 disabled:opacity-50">{searchingGym ? <><LoaderCircle className="h-4 w-4 animate-spin"/>Buscando…</> : <><Search className="h-4 w-4"/>Buscar</>}</button></form>
+      {gymPreview && <div className="mt-3 space-y-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3" aria-label="Prévia da academia encontrada"><div className="flex items-center gap-3"><span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--bg-elevated)] text-emerald-600">{gymPreview.logo_url && !previewImageFailed ? <img src={gymPreview.logo_url} alt={`Logo de ${gymPreview.display_name}`} className="h-full w-full object-cover" onError={() => setPreviewImageFailed(true)}/> : <Building2 className="h-7 w-7" aria-hidden="true"/>}</span><div className="min-w-0"><p className="truncate text-sm font-bold">{gymPreview.display_name}</p><p className="truncate text-xs text-[var(--text-muted)]">@{gymPreview.instagram_handle}{gymPreview.metadata_source === 'fallback' ? ' · perfil não verificado' : ''}</p></div></div><button type="button" disabled={linking} onClick={() => void confirmGymLink()} className="touch-target inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-60">{linking ? <><LoaderCircle className="h-4 w-4 animate-spin"/>Vinculando…</> : <><Check className="h-4 w-4"/>Confirmar e Vincular</>}</button></div>}
       <div className="mt-3 space-y-2">{gyms.map((gym) => <GymBadge key={gym.id} gym={gym} onRemove={() => void removeGym(gym)}/>)}{gyms.length === 0 && <p className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-muted)]">Nenhuma academia vinculada ainda.</p>}</div>
     </div>
   </section>;

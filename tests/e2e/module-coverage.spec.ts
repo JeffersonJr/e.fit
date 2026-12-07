@@ -96,7 +96,9 @@ test('Aluno acompanha o plano e não acessa edição de prescrição', async ({ 
   requireAccount('student');
   await login(page, accounts.student);
   await page.goto('/professional');
-  await expect(page).toHaveURL(/\/app/);
+  await expect(page).toHaveURL(/\/professional/);
+  await expect(page.getByRole('heading', { name: 'Acompanhamento profissional' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Perfil profissional e vitrine');
   for (const route of ['/create', '/create/import', '/create/ai', '/create/ai/workout', '/create/ai/diet', '/create/ai/combined', '/edit-workout/new']) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/app/);
@@ -113,6 +115,16 @@ test('Admin mantém acesso ao painel e portal profissional', async ({ page }) =>
   await page.goto('/professional');
   await expect(page).toHaveURL(/\/professional/);
   await expect(page.getByRole('heading', { name: /portal de profissionais/i })).toBeVisible();
+  const roleSwitcher = page.locator('aside').getByLabel('Alternador de Visão');
+  await expect(roleSwitcher).toBeVisible();
+  const primaryNavigation = page.getByRole('navigation', { name: 'Navegação principal' });
+  await roleSwitcher.selectOption('personal');
+  await expect(primaryNavigation.getByRole('link', { name: 'Alunos e anúncios' })).toBeVisible();
+  await roleSwitcher.selectOption('student');
+  await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toBeVisible();
+  await expect(primaryNavigation.getByRole('link', { name: 'Criar' })).toHaveCount(0);
+  await roleSwitcher.selectOption('user');
+  await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toHaveCount(0);
 });
 
 test('Núcleo de IA aparece na Home e acompanha geração até sucesso', async ({ page }) => {
@@ -245,9 +257,15 @@ test('Perfil salva e exibe academia por Instagram com resposta CORS válida', as
   await page.goto('/profile');
   await expect(page.getByRole('heading', { name: 'Academias onde você treina' })).toBeVisible();
   await page.getByLabel('Handle do Instagram da academia').fill('@Fit.QA.E2E');
-  const lookupResponse = page.waitForResponse((response) => edgeUrl.test(response.url()) && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Vincular' }).click();
-  const response = await lookupResponse;
+  const previewResponse = page.waitForResponse((response) => edgeUrl.test(response.url()) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Buscar' }).click();
+  const preview = await previewResponse;
+  expect(preview.status()).toBe(200);
+  await expect(page.getByLabel('Prévia da academia encontrada')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar e Vincular' })).toBeVisible();
+  const linkResponse = page.waitForResponse((response) => edgeUrl.test(response.url()) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Confirmar e Vincular' }).click();
+  const response = await linkResponse;
   expect(response.status()).toBe(200);
   expect(await response.headerValue('access-control-allow-origin')).toBe('*');
   await expect(page.getByText('Academia QA e.fit')).toBeVisible();

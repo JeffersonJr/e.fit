@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Activity, Bell, Clock, Flame, KeyRound, LoaderCircle, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, Target, Trophy, Upload, UserRound } from 'lucide-react';
+import { Activity, Bell, Clock, Droplets, Flame, KeyRound, LoaderCircle, LogOut, Mail, Monitor, Moon, ShieldCheck, Sun, Target, Trophy, Upload, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AvatarCropDialog } from '@/components/AvatarCropDialog';
@@ -8,7 +8,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { APP_VERSION } from '@/lib/appVersion';
-import { updateProfileAvatar, updateProfileGoal, updateProfileSex } from '@/services/profileService';
+import { updateProfileAvatar, updateProfileGoal, updateProfileSex, updateProfileWaterGoal } from '@/services/profileService';
 import { isCurrentUserAdmin } from '@/services/adminService';
 import { listSessions } from '@/services/sessionService';
 import { useStreak } from '@/hooks/useStreak';
@@ -59,6 +59,10 @@ export function ProfilePage() {
   const [goalBusy, setGoalBusy] = useState(false);
   const [goalError, setGoalError] = useState<string | null>(null);
   const [goalMessage, setGoalMessage] = useState<string | null>(null);
+  const [waterGoalDraft, setWaterGoalDraft] = useState(String(profile?.water_goal_ml ?? 2000));
+  const [waterGoalBusy, setWaterGoalBusy] = useState(false);
+  const [waterGoalMessage, setWaterGoalMessage] = useState<string | null>(null);
+  const [waterGoalError, setWaterGoalError] = useState<string | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activity, setActivity] = useState<{ completedCount: number; recentCount: number; lastWorkoutAt: string | null }>({ completedCount: 0, recentCount: 0, lastWorkoutAt: null });
@@ -73,6 +77,8 @@ export function ProfilePage() {
   useEffect(() => {
     setGoalDraft(profile?.goal ?? '');
   }, [profile?.goal]);
+
+  useEffect(() => { setWaterGoalDraft(String(profile?.water_goal_ml ?? (profile?.weight_kg ? Math.round((profile.weight_kg * 30) / 250) * 250 : 2000))); }, [profile?.water_goal_ml, profile?.weight_kg]);
 
   useEffect(() => () => {
     if (avatarCropSource) URL.revokeObjectURL(avatarCropSource);
@@ -154,15 +160,29 @@ export function ProfilePage() {
     } finally { setGoalBusy(false); }
   }
 
+  async function handleWaterGoalSave(event: FormEvent) {
+    event.preventDefault();
+    const value = Number(waterGoalDraft);
+    if (!userId || waterGoalBusy) return;
+    if (!Number.isInteger(value) || value < 250 || value > 10000) { setWaterGoalError('Escolha uma meta entre 250 ml e 10.000 ml.'); return; }
+    setWaterGoalBusy(true); setWaterGoalError(null); setWaterGoalMessage(null);
+    try {
+      await updateProfileWaterGoal(userId, value);
+      await refreshProfile();
+      setWaterGoalMessage('Meta diária de água atualizada.');
+    } catch (error) { setWaterGoalError(friendlyRequestError(error, 'Não foi possível salvar sua meta de água.')); }
+    finally { setWaterGoalBusy(false); }
+  }
+
   async function handlePushSave(event: FormEvent) {
     event.preventDefault();
     if (!userId || !canManageAuth || pushSaving) return;
     setPushSaving(true); setPushError(null); setPushMessage(null);
     try {
       const next = { ...pushDraft, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' };
-      await savePushPreferences(userId, next);
+      const result = await savePushPreferences(userId, next);
       setPushDraft(next);
-      setPushMessage('Preferências de notificações salvas neste dispositivo.');
+      setPushMessage(result.deliveryWarning ?? 'Preferências de notificações salvas neste dispositivo.');
     } catch (error) {
       setPushError(friendlyRequestError(error, 'Não foi possível configurar as notificações. Verifique as permissões do aparelho e tente novamente.'));
     } finally { setPushSaving(false); }
@@ -454,6 +474,12 @@ export function ProfilePage() {
             O modo local não usa autenticação por e-mail. Entre com uma conta Supabase para gerenciar o endereço.
           </p>
         )}
+      </section>
+
+      <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+        <div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-600"><Droplets className="h-5 w-5" aria-hidden="true"/></span><div><h2 className="text-sm font-extrabold text-[var(--text-primary)]">Meta diária de água</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Defina a meta que aparece no resumo da Home.</p></div></div>
+        <form onSubmit={(event) => void handleWaterGoalSave(event)} className="mt-3 flex flex-wrap items-end gap-2"><label className="text-xs font-semibold text-[var(--text-secondary)]">Meta em mililitros<input aria-label="Meta diária de água em mililitros" type="number" min={250} max={10000} step={250} value={waterGoalDraft} disabled={waterGoalBusy} onChange={(event) => setWaterGoalDraft(event.target.value)} className="touch-target mt-1 block w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"/></label><button type="submit" disabled={waterGoalBusy || Number(waterGoalDraft) === (profile?.water_goal_ml ?? (profile?.weight_kg ? Math.round((profile.weight_kg * 30) / 250) * 250 : 2000))} className="touch-target rounded-xl bg-sky-600 px-4 text-xs font-bold text-white disabled:opacity-50">{waterGoalBusy ? 'Salvando…' : 'Salvar meta'}</button></form>
+        {waterGoalError && <p role="alert" className="mt-2 text-xs text-red-500">{waterGoalError}</p>}{waterGoalMessage && <p role="status" className="mt-2 text-xs text-emerald-600">{waterGoalMessage}</p>}
       </section>
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">

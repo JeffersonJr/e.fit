@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { readLocalUserData, writeLocalUserData } from '@/services/localStore';
-import { lookupAndLinkInstagramGym } from '@/services/instagramGymLookup';
+import { lookupAndLinkInstagramGym, previewInstagramGym as lookupInstagramGymPreview, type InstagramGymPreview } from '@/services/instagramGymLookup';
 import { validateSocialText } from '@/services/socialValidation';
 
 export interface PartnerGym { id: string; instagram_handle: string; display_name: string; logo_url: string | null; metadata_source: 'fallback' | 'provider' | 'manual'; }
@@ -35,6 +35,10 @@ export async function listMyGyms(userId: string): Promise<PartnerGym[]> {
 export async function linkInstagramGym(handle: string): Promise<PartnerGym> {
   const client = requireSupabase();
   return lookupAndLinkInstagramGym(client, handle);
+}
+
+export async function previewInstagramGym(handle: string): Promise<InstagramGymPreview> {
+  return lookupInstagramGymPreview(requireSupabase(), handle);
 }
 
 export async function unlinkGym(userId: string, gymId: string) {
@@ -104,7 +108,7 @@ export async function loadPostComments(postId: string): Promise<SocialComment[]>
 async function readFunctionError(error: unknown): Promise<string> {
   const context = (error as { context?: Response } | null)?.context;
   if (context && typeof context.json === 'function') {
-    try { const body = await context.clone().json(); if (typeof body.error === 'string') return body.error; } catch { /* usa a mensagem abaixo */ }
+    try { const body = await context.clone().json(); if (typeof body.error === 'string') return body.error; if (typeof body.message === 'string') return body.message; } catch { /* usa a mensagem abaixo */ }
   }
   return 'Não foi possível enviar agora. Tente novamente.';
 }
@@ -126,13 +130,19 @@ export async function createSocialPost(userId: string, input: { kind: 'treino' |
   const extension = input.photo.type === 'image/jpeg' ? 'jpg' : input.photo.type === 'image/png' ? 'png' : 'webp';
   const path = `${userId}/${crypto.randomUUID()}.${extension}`;
   const { error: uploadError } = await client.storage.from('social-media').upload(path, input.photo, { contentType: input.photo.type, cacheControl: '3600', upsert: false });
-  if (uploadError) throw uploadError;
-  const { data, error } = await client.functions.invoke('social-content', { body: { action: 'publish_post', kind: input.kind, caption: input.caption.trim(), media_path: path, gym_id: input.gymId } });
-  if (error) {
-    await client.storage.from('social-media').remove([path]);
-    throw new Error(await readFunctionError(error));
+  if (uploadError) throw new Error('Não foi possível enviar a foto. Confira a conexão e tente novamente.');
+  try {
+    const { data, error } = await client.functions.invoke('social-content', { body: { action: 'publish_post', kind: input.kind, caption: input.caption.trim(), media_path: path, gym_id: input.gymId } });
+    if (error) throw new Error(await readFunctionError(error));
+    if (!data?.post?.id) throw new Error('Não foi possível confirmar a publicação. Tente atualizar o feed.');
+    return data as { post: { id: string; status: string }; message: string };
+  } catch (error) {
+    // A fetch/CORS failure can throw before invoke returns its { error } result.
+    // Remove the uploaded object in both cases so failed posts do not orphan media.
+    const { error: cleanupError } = await client.storage.from('social-media').remove([path]);
+    if (cleanupError) console.warn('[e.fit] Não foi possível remover a foto de uma publicação incompleta.', cleanupError);
+    throw error;
   }
-  return data as { post: { id: string; status: string }; message: string };
 }
 
 export async function reportSocialContent(target: { postId?: string; commentId?: string }, reason: string, details = '') {

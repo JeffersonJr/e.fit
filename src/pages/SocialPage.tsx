@@ -71,7 +71,7 @@ export function SocialPage() {
       showToast({ type: result.post.status === 'published' ? 'success' : 'info', title: result.message });
       setCaption(''); setPhoto(null); if (fileRef.current) fileRef.current.value = '';
       await load(true);
-    } catch (cause) { showToast({ type: 'error', title: 'Não foi possível publicar', description: friendlyRequestError(cause, 'Tente novamente em instantes.', 'social.action') }); }
+    } catch (cause) { const safeMessage = cause instanceof Error ? cause.message : 'Tente novamente em instantes.'; friendlyRequestError(cause, safeMessage, 'social.action'); showToast({ type: 'error', title: 'Não foi possível publicar', description: safeMessage }); }
     finally { setPosting(false); }
   }
 

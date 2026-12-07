@@ -15,6 +15,7 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
@@ -50,8 +51,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { supabaseUser, isLocalFallback, profile } = useAuth();
   const location = useLocation();
   const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
-  const canEditPlans = profile?.account_type !== 'student' || isAdmin;
-  const canUseProfessionalPortal = profile?.account_type === 'personal' || isAdmin;
+  const [previewRole, setPreviewRole] = useState<'user' | 'personal' | 'student'>('user');
+  const visibleRole = isAdmin ? previewRole : profile?.account_type ?? 'user';
+  const canEditPlans = visibleRole !== 'student';
+  const canUseProfessionalPortal = visibleRole === 'personal' || visibleRole === 'student';
+  const portalLabel = visibleRole === 'student' ? 'Meu acompanhamento' : 'Alunos e anúncios';
 
   async function openInstitutionalSite(event: MouseEvent<HTMLAnchorElement>) {
     if (!Capacitor.isNativePlatform()) return;
@@ -119,7 +123,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     }
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
+                    <span>{item.to === '/professional' ? portalLabel : item.label}</span>
                   </NavLink>
                 );
               })}
@@ -128,6 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
+          {isAdmin && <label className="block px-1 text-[11px] font-semibold text-[var(--text-secondary)]">Alternador de Visão<select aria-label="Alternador de Visão" value={previewRole} onChange={(event) => setPreviewRole(event.target.value as typeof previewRole)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs text-[var(--text-primary)]"><option value="user">Usuário</option><option value="personal">Personal</option><option value="student">Aluno</option></select><span className="mt-1 block text-[10px] text-[var(--text-muted)]">Prévia visual; suas permissões administrativas permanecem ativas.</span></label>}
           <a href={INSTITUTIONAL_SITE_URL} target="_blank" rel="noopener noreferrer" onClick={openInstitutionalSite} className="touch-target flex items-center gap-2 rounded-xl px-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-emerald-600 dark:hover:text-emerald-400">
             <Info className="h-4 w-4" aria-hidden="true" /> Site institucional
           </a>
@@ -148,6 +153,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandLogo size="sm" />
         </Link>
         <div className="flex items-center gap-2">
+          {isAdmin && <select aria-label="Alternador de Visão" value={previewRole} onChange={(event) => setPreviewRole(event.target.value as typeof previewRole)} className="touch-target max-w-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 text-[10px] text-[var(--text-primary)]"><option value="user">Usuário</option><option value="personal">Personal</option><option value="student">Aluno</option></select>}
           <Link
             to="/feedback"
             state={{ sourceRoute: location.pathname }}

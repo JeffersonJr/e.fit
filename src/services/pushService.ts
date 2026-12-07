@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { supabase } from '@/lib/supabase';
 
@@ -45,15 +45,42 @@ async function registerWebPush(userDeviceId: string) {
 }
 
 async function registerNativePush(userDeviceId: string) {
-  let permission = await PushNotifications.checkPermissions();
-  if (permission.receive !== 'granted') permission = await PushNotifications.requestPermissions();
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('PushNotifications')) {
+    throw new Error('O serviço de notificações nativas não está disponível neste aparelho.');
+  }
+  let permission;
+  try {
+    permission = await PushNotifications.checkPermissions();
+    if (permission.receive !== 'granted') permission = await PushNotifications.requestPermissions();
+  } catch {
+    throw new Error('Não foi possível consultar a permissão de notificações deste aparelho.');
+  }
   if (permission.receive !== 'granted') throw new Error('Permita notificações nas configurações do aparelho para ativar os lembretes.');
   const platform = Capacitor.getPlatform();
-  const token = await new Promise<string>(async (resolve, reject) => {
-    const timeout = window.setTimeout(() => reject(new Error('O registro push demorou demais. Confira a configuração Firebase/APNs e tente novamente.')), 12000);
-    const registration = await PushNotifications.addListener('registration', async ({ value }) => { window.clearTimeout(timeout); await registration.remove(); await failed.remove(); resolve(value); });
-    const failed = await PushNotifications.addListener('registrationError', async (event) => { window.clearTimeout(timeout); await registration.remove(); await failed.remove(); reject(new Error(event.error || 'Não foi possível registrar este aparelho para notificações.')); });
-    try { await PushNotifications.register(); } catch (error) { window.clearTimeout(timeout); await registration.remove(); await failed.remove(); reject(error); }
+  const token = await new Promise<string>((resolve, reject) => {
+    let registration: PluginListenerHandle | undefined;
+    let failed: PluginListenerHandle | undefined;
+    let settled = false;
+    const cleanup = async () => {
+      if (timer) window.clearTimeout(timer);
+      await Promise.allSettled([registration?.remove(), failed?.remove()].filter(Boolean) as Promise<void>[]);
+    };
+    const finish = (error?: Error, value?: string) => {
+      if (settled) return;
+      settled = true;
+      void cleanup();
+      if (error) reject(error); else resolve(value ?? '');
+    };
+    const timer = window.setTimeout(() => finish(new Error('O registro push demorou demais. Confira a configuração Firebase/APNs e tente novamente.')), 12000);
+    void (async () => {
+      try {
+        registration = await PushNotifications.addListener('registration', ({ value }) => finish(undefined, value));
+        failed = await PushNotifications.addListener('registrationError', (event) => finish(new Error(event.error || 'Não foi possível registrar este aparelho para notificações.')));
+        await PushNotifications.register();
+      } catch {
+        finish(new Error('Não foi possível registrar este aparelho para notificações.'));
+      }
+    })();
   });
   const { error } = await supabase!.rpc('register_push_device', { p_device_id: userDeviceId, p_platform: platform, p_push_token: token });
   if (error) throw error;
@@ -62,8 +89,13 @@ async function registerNativePush(userDeviceId: string) {
 export async function registerPushDevice() {
   if (!supabase) throw new Error('Conecte uma conta sincronizada para salvar as preferências de notificações.');
   const id = deviceId();
-  if (Capacitor.isNativePlatform()) await registerNativePush(id);
-  else await registerWebPush(id);
+  try {
+    if (Capacitor.isNativePlatform()) await registerNativePush(id);
+    else await registerWebPush(id);
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('Não foi possível ativar notificações neste aparelho.');
+  }
 }
 
 export async function unregisterPushDevice() {
@@ -89,8 +121,15 @@ export async function loadPushPreferences(userId: string): Promise<PushPreferenc
 export async function savePushPreferences(userId: string, preferences: PushPreferences) {
   if (!supabase || !userId) throw new Error('Conecte uma conta sincronizada para salvar suas preferências.');
   const values = { user_id: userId, ...preferences, updated_at: new Date().toISOString() };
-  if (preferences.reminders_enabled || preferences.inactivity_enabled) await registerPushDevice();
-  else await unregisterPushDevice();
   const { error } = await supabase.from('push_preferences').upsert(values, { onConflict: 'user_id' });
   if (error) throw error;
+  try {
+    if (preferences.reminders_enabled || preferences.inactivity_enabled) await registerPushDevice();
+    else await unregisterPushDevice();
+    return { deliveryWarning: null };
+  } catch {
+    // Keep the saved schedule even if the native plugin or device permission
+    // is unavailable; callers can explain that delivery still needs setup.
+    return { deliveryWarning: 'Preferências salvas. Ative a permissão de notificações deste aparelho para receber os avisos.' };
+  }
 }

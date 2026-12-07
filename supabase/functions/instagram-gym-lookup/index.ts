@@ -26,7 +26,7 @@ async function handleRequest(request: Request): Promise<Response> {
   const auth = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: authData, error: authError } = await auth.auth.getUser(token);
   if (authError || !authData.user) return json({ error: 'Unauthorized' }, 401);
-  let body: { handle?: unknown };
+  let body: { handle?: unknown; action?: unknown };
   try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
   const handle = String(body.handle ?? '').trim().replace(/^@/, '').toLowerCase();
   if (!/^[a-z0-9._]{1,30}$/.test(handle)) return json({ error: 'Informe um handle válido do Instagram.' }, 400);
@@ -60,6 +60,10 @@ async function handleRequest(request: Request): Promise<Response> {
     } catch (error) {
       console.warn('[instagram-gym-lookup] Provider unavailable; using handle fallback.', error);
     }
+  }
+
+  if (body.action === 'preview') {
+    return json({ gym: { instagram_handle: handle, display_name: displayName, logo_url: logoUrl, metadata_source: metadataSource }, lookup: metadataSource, linked: false });
   }
 
   const { data: gym, error: gymError } = await db.from('partner_gyms').upsert({
