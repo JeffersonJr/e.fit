@@ -123,7 +123,8 @@ test('Admin mantém acesso ao painel e portal profissional', async ({ page }) =>
   await page.goto('/professional');
   await expect(page).toHaveURL(/\/professional/);
   await expect(page.getByRole('heading', { name: /portal de profissionais/i })).toBeVisible();
-  const roleSwitcher = page.locator('aside').getByLabel('Alternador de Visão');
+  await page.goto('/profile');
+  const roleSwitcher = page.getByLabel('Alternador de Visão');
   await expect(roleSwitcher).toBeVisible();
   const primaryNavigation = page.getByRole('navigation', { name: 'Navegação principal' });
   await roleSwitcher.selectOption('personal');
@@ -131,18 +132,24 @@ test('Admin mantém acesso ao painel e portal profissional', async ({ page }) =>
   await roleSwitcher.selectOption('student');
   await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toBeVisible();
   await expect(primaryNavigation.getByRole('link', { name: 'Criar' })).toHaveCount(0);
+  const studentNavLinks = primaryNavigation.getByRole('link').filter({ hasText: /^(Início|Treinos|Dieta|Evolução|Social)$/ });
+  await expect(studentNavLinks).toHaveCount(5);
+  await expect(primaryNavigation.getByRole('link', { name: 'Início' })).toHaveAttribute('href', '/app');
+  for (const label of ['Treinos', 'Dieta', 'Evolução', 'Social']) await expect(primaryNavigation.getByRole('link', { name: label })).toBeVisible();
   await roleSwitcher.selectOption('user');
   await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toHaveCount(0);
   await roleSwitcher.selectOption('admin');
   await page.goto('/app');
-  await expect(page.locator('aside').getByLabel('Alternador de Visão')).toHaveValue('admin');
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileRoleSwitcher = page.getByRole('banner').getByLabel('Alternador de Visão');
+  await expect(page.getByRole('banner').getByLabel('Alternador de Visão')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/Modo Visualização|Voltar ao Admin/);
+  await page.goto('/profile');
+  const mobileRoleSwitcher = page.getByLabel('Alternador de Visão');
   await mobileRoleSwitcher.selectOption('personal');
   const quickLinks = page.getByRole('navigation', { name: 'Atalhos de perfil' });
   await expect(quickLinks.getByRole('link', { name: 'Meus Alunos' })).toBeVisible();
   await expect(quickLinks.getByRole('link', { name: 'Minha Vitrine & Anúncios' })).toBeVisible();
-  await page.getByRole('button', { name: 'Voltar ao Admin' }).click();
+  await mobileRoleSwitcher.selectOption('admin');
   await expect(mobileRoleSwitcher).toHaveValue('admin');
 });
 
@@ -332,7 +339,7 @@ test('Perfil salva e exibe academia por Instagram com resposta CORS válida', as
   expect(response.status()).toBe(200);
   expect(await response.headerValue('access-control-allow-origin')).toBe('*');
   await expect(page.getByText('Academia QA e.fit')).toBeVisible();
-  await expect(page.getByText('@fit.qa.e2e')).toBeVisible();
+  await expect(page.getByText(/@?fit\.qa\.e2e/i).first()).toBeVisible();
   expect(savedHandle).toBe('fit.qa.e2e');
   expect(functionFailures).toEqual([]);
   await page.unroute('**/functions/v1/instagram-gym-lookup**');

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CalendarDays, Check, ClipboardList, Dumbbell, Plus, Trash2, Utensils, Users } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ArrowLeft, CalendarDays, Check, ClipboardList, Dumbbell, LoaderCircle, Plus, Trash2, Utensils, Users, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EmptyState, ErrorState } from '@/components/StateViews';
@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { deleteDiet, getActiveDiet, listDiets } from '@/services/dietService';
-import { getTrainerStudentOverview, listTrainerLinks, type TrainerStudentLink } from '@/services/professionalService';
+import { getTrainerStudentOverview, listTrainerLinks, trainerInvite, type TrainerStudentLink } from '@/services/professionalService';
 import { deleteWorkout, listWorkouts } from '@/services/workoutService';
 import type { Diet, Workout } from '@/types';
 
@@ -31,9 +31,19 @@ export function TrainerStudentsPage() {
   const [loadingHub, setLoadingHub] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteGoal, setInviteGoal] = useState('');
+  const [inviteNote, setInviteNote] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
 
   const acceptedStudents = useMemo(
     () => links.filter((link) => link.status === 'accepted' && link.trainer_id === userId && link.student_id),
+    [links, userId],
+  );
+  const pendingInvites = useMemo(
+    () => links.filter((link) => link.status === 'pending' && link.trainer_id === userId),
     [links, userId],
   );
 
@@ -95,6 +105,32 @@ export function TrainerStudentsPage() {
     }
   }
 
+  async function submitInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inviteBusy) return;
+    setInviteBusy(true);
+    try {
+      const result = await trainerInvite({
+        email: inviteEmail.trim(),
+        studentName: inviteName.trim(),
+        studentGoal: inviteGoal || null,
+        initialNote: inviteNote.trim() || null,
+      });
+      await loadLinks();
+      setInviteOpen(false);
+      setInviteName(''); setInviteEmail(''); setInviteGoal(''); setInviteNote('');
+      showToast({
+        type: 'success',
+        title: result.accountExists ? 'Convite registrado' : 'Pré-cadastro salvo',
+        description: result.accountExists
+          ? 'A pessoa poderá aceitar o convite ao entrar na conta vinculada a esse e-mail.'
+          : 'Esse e-mail ainda não tem uma conta ativa. O convite foi salvo para aceite quando a pessoa criar uma conta com esse e-mail.',
+      });
+    } catch (cause) {
+      showToast({ type: 'error', title: 'Não foi possível cadastrar o aluno', description: friendlyRequestError(cause, 'Confira o nome e o e-mail e tente novamente.') });
+    } finally { setInviteBusy(false); }
+  }
+
   if (busy) return <div role="status" aria-label="Carregando carteira de alunos" className="efit-surface h-56 animate-pulse rounded-3xl border" />;
   if (error) return <ErrorState message={error} onRetry={() => void loadLinks()} />;
 
@@ -133,7 +169,22 @@ export function TrainerStudentsPage() {
   }
 
   return <div className="space-y-5 pb-8">
-    <header><p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Área do Personal</p><h1 className="mt-1 text-2xl font-extrabold">Meus Alunos</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">Selecione um aluno para gerenciar planos e acompanhar sua evolução.</p></header>
-    {acceptedStudents.length === 0 ? <EmptyState icon={<Users className="h-5 w-5"/>} title="Sua carteira está vazia" description="Alunos vinculados aparecerão aqui depois que aceitarem seu convite."/> : <div data-testid="trainer-student-cards" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{acceptedStudents.map((student) => <button key={student.id} type="button" onClick={() => { setTab('workouts'); setStudentName(null); setSearchParams({ student: student.student_id! }); }} className="efit-surface flex min-h-28 items-center gap-3 rounded-2xl border p-4 text-left transition hover:border-emerald-500/50 hover:bg-emerald-500/5"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5"/></span><span className="min-w-0"><strong className="block truncate text-sm">{student.student_email}</strong><span className="mt-1 block text-xs text-[var(--text-secondary)]">Vinculado · abrir acompanhamento</span></span></button>)}</div>}
+    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Área do Personal</p><h1 className="mt-1 text-2xl font-extrabold">Meus Alunos</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">Selecione um aluno para gerenciar planos e acompanhar sua evolução.</p></div><button type="button" onClick={() => setInviteOpen(true)} className="touch-target inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm"><Plus className="h-5 w-5" aria-hidden="true"/>Cadastrar aluno</button></header>
+    {acceptedStudents.length === 0 && pendingInvites.length === 0 ? <EmptyState icon={<Users className="h-5 w-5"/>} title="Sua carteira está vazia" description="Cadastre um aluno para iniciar o vínculo e acompanhar seus planos." action={<button type="button" onClick={() => setInviteOpen(true)} className="touch-target inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white"><Plus className="h-4 w-4"/>Cadastrar aluno</button>}/> : <div data-testid="trainer-student-cards" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {acceptedStudents.map((student) => <button key={student.id} type="button" onClick={() => { setTab('workouts'); setStudentName(null); setSearchParams({ student: student.student_id! }); }} className="efit-surface flex min-h-28 items-center gap-3 rounded-2xl border p-4 text-left transition hover:border-emerald-500/50 hover:bg-emerald-500/5"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5"/></span><span className="min-w-0"><strong className="block truncate text-sm">{student.student_name || student.student_email}</strong><span className="mt-1 block truncate text-xs text-[var(--text-secondary)]">{student.student_email} · abrir acompanhamento</span>{student.student_goal && <span className="mt-1 block text-xs text-[var(--text-muted)]">Objetivo: {student.student_goal}</span>}</span></button>)}
+      {pendingInvites.map((invite) => <article key={invite.id} className="efit-surface flex min-h-28 items-center gap-3 rounded-2xl border border-dashed border-amber-500/40 p-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><Users className="h-5 w-5"/></span><span className="min-w-0"><strong className="block truncate text-sm">{invite.student_name || invite.student_email}</strong><span className="mt-1 block truncate text-xs text-[var(--text-secondary)]">{invite.student_email}</span><span className="mt-1 block text-xs font-semibold text-amber-700 dark:text-amber-300">Aguardando aceite</span>{invite.student_goal && <span className="mt-1 block text-xs text-[var(--text-muted)]">Objetivo: {invite.student_goal}</span>}</span></article>)}
+    </div>}
+    {inviteOpen && <div role="presentation" className="px-safe fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !inviteBusy) setInviteOpen(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="student-invite-title" className="efit-surface w-full max-w-lg rounded-3xl border p-5 shadow-2xl sm:p-6">
+        <div className="flex items-start justify-between gap-3"><div><h2 id="student-invite-title" className="text-lg font-extrabold">Cadastrar aluno</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">O vínculo será ativado quando o aluno aceitar com este e-mail.</p></div><button type="button" aria-label="Fechar cadastro" disabled={inviteBusy} onClick={() => setInviteOpen(false)} className="touch-target rounded-xl border p-2"><X className="h-4 w-4"/></button></div>
+        <form onSubmit={(event) => void submitInvite(event)} className="mt-4 space-y-3">
+          <label className="block text-xs font-semibold text-[var(--text-secondary)]">Nome completo<input autoFocus required maxLength={100} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="name" placeholder="Nome e sobrenome" className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"/></label>
+          <label className="block text-xs font-semibold text-[var(--text-secondary)]">E-mail<input required type="email" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} autoComplete="email" placeholder="aluno@exemplo.com" className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"/></label>
+          <label className="block text-xs font-semibold text-[var(--text-secondary)]">Objetivo principal<select value={inviteGoal} onChange={(event) => setInviteGoal(event.target.value)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"><option value="">Selecionar depois</option><option value="hypertrophy">Hipertrofia</option><option value="fat_loss">Emagrecimento</option><option value="general_fitness">Condicionamento</option><option value="maintenance">Manutenção</option></select></label>
+          <label className="block text-xs font-semibold text-[var(--text-secondary)]">Observação inicial <span className="font-normal">(opcional)</span><textarea maxLength={1000} rows={3} value={inviteNote} onChange={(event) => setInviteNote(event.target.value)} placeholder="Informações importantes para o primeiro contato" className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-primary)]"/></label>
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end"><button type="button" disabled={inviteBusy} onClick={() => setInviteOpen(false)} className="touch-target rounded-xl border border-[var(--border-subtle)] px-4 text-sm font-bold">Cancelar</button><button type="submit" disabled={inviteBusy} className="touch-target inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-60">{inviteBusy && <LoaderCircle className="h-4 w-4 animate-spin"/>}Salvar e convidar</button></div>
+        </form>
+      </section>
+    </div>}
   </div>;
 }

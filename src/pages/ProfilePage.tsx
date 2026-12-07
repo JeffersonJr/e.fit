@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AvatarCropDialog } from '@/components/AvatarCropDialog';
 import { useAuth } from '@/hooks/useAuth';
+import { useRoleView, type RoleView } from '@/hooks/useRoleView';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { friendlyRequestError } from '@/lib/requestErrors';
@@ -52,6 +53,7 @@ export function ProfilePage() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameMessage, setNameMessage] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [visibleRole, setRoleView] = useRoleView(isAdmin, profile?.account_type ?? 'user');
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [avatarCropSource, setAvatarCropSource] = useState<string | null>(null);
@@ -332,6 +334,15 @@ export function ProfilePage() {
 
       {userId && <ProfileSocialSettings userId={userId} profile={profile} onSaved={refreshProfile} />}
       {userId && !isLocalFallback && <FamilyLinksPanel />}
+
+      {isAdmin && <section className="efit-surface space-y-3 rounded-2xl border p-4 sm:p-5">
+        <div><h2 className="text-sm font-extrabold text-[var(--text-primary)]">Prévia de perfil</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Altere a visão do app para revisar cada papel. Suas permissões de Admin continuam ativas.</p></div>
+        <label htmlFor="admin-role-preview" className="block text-xs font-semibold text-[var(--text-secondary)]">Visualizar como
+          <select id="admin-role-preview" aria-label="Alternador de Visão" value={visibleRole} onChange={(event) => setRoleView(event.target.value as RoleView)} className="touch-target mt-1 w-full max-w-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]">
+            <option value="admin">Admin</option><option value="personal">Personal</option><option value="student">Aluno</option><option value="user">Usuário padrão</option>
+          </select>
+        </label>
+      </section>}
 
       <section className="efit-surface space-y-4 rounded-3xl border p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-4">
