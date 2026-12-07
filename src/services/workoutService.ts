@@ -22,6 +22,8 @@ export interface WorkoutExerciseInput {
   exercise_name: string;
   muscle_group: string;
   notes?: string | null;
+  image_url?: string | null;
+  illustration_alt_text?: string | null;
   sets: WorkoutSetInput[];
 }
 
@@ -31,6 +33,7 @@ export interface CreateWorkoutInput {
   estimated_duration_min: number;
   source?: WorkoutSource;
   tags?: string[];
+  gym_id?: string | null;
   exercises: WorkoutExerciseInput[];
 }
 
@@ -40,6 +43,19 @@ export interface PreviousExerciseLoad {
   reps: number;
   date: string;
 }
+
+// workout_sets pertence a workout_exercises (FK workout_exercise_id), não à
+// tabela workouts. Mantê-lo dentro deste relacionamento evita o embed de nível
+// superior que causa PGRST200/HTTP 400 no PostgREST.
+const WORKOUT_SELECT = `
+  *,
+  gym:partner_gyms (display_name, instagram_handle),
+  workout_exercises (
+    *,
+    exercise:exercises (image_url, illustration_alt_text),
+    workout_sets (*)
+  )
+`;
 
 export async function listWorkouts(
   userId: string,
@@ -56,15 +72,7 @@ export async function listWorkouts(
 
   let query = supabase
     .from('workouts')
-    .select(
-      `
-      *,
-      workout_exercises (
-        *,
-        workout_sets (*)
-      )
-    `
-    )
+    .select(WORKOUT_SELECT)
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
 
@@ -92,15 +100,7 @@ export async function getWorkoutById(
 
   const { data, error } = await supabase
     .from('workouts')
-    .select(
-      `
-      *,
-      workout_exercises (
-        *,
-        workout_sets (*)
-      )
-    `
-    )
+    .select(WORKOUT_SELECT)
     .eq('id', workoutId)
     .eq('user_id', userId)
     .maybeSingle();
@@ -138,6 +138,8 @@ function buildLocalExercises(
       exercise_id: ex.exercise_id ?? null,
       exercise_name: ex.exercise_name,
       muscle_group: ex.muscle_group,
+      image_url: ex.image_url ?? null,
+      illustration_alt_text: ex.illustration_alt_text ?? null,
       order_index: exIndex,
       notes: ex.notes ?? null,
       sets,
@@ -161,6 +163,8 @@ async function insertSupabaseWorkoutExercises(
         exercise_id: ex.exercise_id ?? null,
         exercise_name: ex.exercise_name,
         muscle_group: ex.muscle_group,
+        image_url: ex.image_url ?? null,
+        illustration_alt_text: ex.illustration_alt_text ?? null,
         order_index: exIndex,
         notes: ex.notes ?? null,
       })
@@ -240,6 +244,7 @@ export async function createWorkout(
       estimated_duration_min: input.estimated_duration_min,
       source: input.source ?? 'custom',
       tags,
+      gym_id: input.gym_id ?? null,
       is_archived: false,
       exercises,
       created_at: now,
@@ -262,6 +267,7 @@ export async function createWorkout(
       estimated_duration_min: input.estimated_duration_min,
       source: input.source ?? 'custom',
       tags,
+      gym_id: input.gym_id ?? null,
     })
     .select('*')
     .single();
@@ -304,6 +310,7 @@ export async function updateWorkout(
       estimated_duration_min: input.estimated_duration_min,
       source: input.source ?? existing.source,
       tags,
+      gym_id: input.gym_id !== undefined ? input.gym_id : existing.gym_id ?? null,
       exercises: buildLocalExercises(workoutId, input.exercises, now),
       updated_at: now,
     };
@@ -322,6 +329,7 @@ export async function updateWorkout(
       description: input.description ?? null,
       estimated_duration_min: input.estimated_duration_min,
       tags,
+      ...(input.gym_id !== undefined ? { gym_id: input.gym_id } : {}),
     })
     .eq('id', workoutId)
     .eq('user_id', userId);
@@ -358,11 +366,14 @@ export async function duplicateWorkout(
     description: source.description,
     estimated_duration_min: source.estimated_duration_min,
     source: source.source,
+    gym_id: source.gym_id ?? null,
     tags: source.tags,
     exercises: source.exercises.map((ex) => ({
       exercise_id: ex.exercise_id,
       exercise_name: ex.exercise_name,
       muscle_group: ex.muscle_group,
+      image_url: ex.image_url ?? null,
+      illustration_alt_text: ex.illustration_alt_text ?? null,
       notes: ex.notes,
       sets: ex.sets.map((s) => ({
         set_type: s.set_type,
@@ -571,6 +582,8 @@ function normalizeSupabaseWorkout(row: any): Workout {
         exercise_id: ex.exercise_id ?? null,
         exercise_name: ex.exercise_name,
         muscle_group: ex.muscle_group,
+        image_url: ex.image_url ?? ex.exercise?.image_url ?? null,
+        illustration_alt_text: ex.illustration_alt_text ?? ex.exercise?.illustration_alt_text ?? null,
         order_index: ex.order_index ?? 0,
         notes: ex.notes ?? null,
         sets,
@@ -586,6 +599,9 @@ function normalizeSupabaseWorkout(row: any): Workout {
     estimated_duration_min: row.estimated_duration_min ?? 45,
     source: row.source ?? 'custom',
     tags: Array.isArray(row.tags) ? row.tags : [],
+    gym_id: row.gym_id ?? null,
+    gym_name: row.gym?.display_name ?? null,
+    gym_instagram_handle: row.gym?.instagram_handle ?? null,
     is_archived: Boolean(row.is_archived),
     exercises,
     created_at: row.created_at,

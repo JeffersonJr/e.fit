@@ -2,11 +2,12 @@ import { Archive, Dumbbell, Play, Plus, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, WorkoutSkeleton } from '@/components/StateViews';
 import { WorkoutCard } from '@/components/WorkoutCard';
 import { MUSCLE_GROUPS } from '@/data/exercisesCatalog';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import {
   archiveWorkout,
   deleteWorkout,
@@ -16,7 +17,8 @@ import {
 import type { Workout } from '@/types';
 
 export function WorkoutsPage() {
-  const { userId } = useAuth();
+  const { userId, profile, supabaseUser } = useAuth();
+  const canEditPlans = profile?.account_type !== 'student' || supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
   const { showToast } = useToast();
 
   const [workouts, setWorkouts] = useState<Workout[]>([]);
@@ -41,7 +43,7 @@ export function WorkoutsPage() {
       setWorkouts(data);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Erro ao carregar lista de treinos.'
+        friendlyRequestError(err, 'Não foi possível carregar seus treinos.', 'workouts.list')
       );
     } finally {
       setLoading(false);
@@ -196,7 +198,7 @@ export function WorkoutsPage() {
               Gerar treino de teste
             </Link>
           )}
-          {archivedCount > 0 && (
+          {canEditPlans && archivedCount > 0 && (
             <button
               type="button"
               onClick={() => setShowArchived((prev) => !prev)}
@@ -210,13 +212,13 @@ export function WorkoutsPage() {
               <span>Arquivados ({archivedCount})</span>
             </button>
           )}
-          <Link
+          {canEditPlans && <Link
             to="/create"
             className="touch-target efit-gradient inline-flex items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-zinc-950 shadow-sm"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Novo
-          </Link>
+          </Link>}
         </div>
       </div>
 
@@ -288,7 +290,7 @@ export function WorkoutsPage() {
       </div>
 
       {loading ? (
-        <LoadingState message="Carregando seus treinos..." />
+        <WorkoutSkeleton />
       ) : error ? (
         <ErrorState message={error} onRetry={() => void loadWorkouts()} />
       ) : filteredWorkouts.length === 0 ? (
@@ -305,6 +307,7 @@ export function WorkoutsPage() {
               : 'Crie um novo treino do zero, escolha um template pronto ou gere com IA.'
           }
           action={
+            !canEditPlans ? undefined :
             searchQuery || selectedMuscle !== 'Todos' ? (
               <button
                 type="button"
@@ -341,17 +344,18 @@ export function WorkoutsPage() {
             <WorkoutCard
               key={workout.id}
               workout={workout}
+              canEdit={canEditPlans}
               busy={busyId === workout.id}
-              onDuplicate={(w) => void handleDuplicate(w)}
-              onArchiveToggle={(w) => void handleArchiveToggle(w)}
-              onDelete={(w) => setPendingDelete(w)}
+              onDuplicate={canEditPlans ? (w) => void handleDuplicate(w) : undefined}
+              onArchiveToggle={canEditPlans ? (w) => void handleArchiveToggle(w) : undefined}
+              onDelete={canEditPlans ? (w) => setPendingDelete(w) : undefined}
             />
           ))}
         </div>
       )}
 
       <ConfirmDialog
-        open={Boolean(pendingDelete)}
+        open={canEditPlans && Boolean(pendingDelete)}
         title="Excluir treino?"
         description={`Tem certeza que deseja excluir "${pendingDelete?.name ?? ''}"? Essa ação não pode ser desfeita.`}
         loading={deleting}

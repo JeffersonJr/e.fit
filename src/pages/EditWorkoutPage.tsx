@@ -31,12 +31,16 @@ import {
   type PreviousExerciseLoad,
 } from '@/services/workoutService';
 import type { WorkoutSource } from '@/types';
+import { listMyGyms, type PartnerGym } from '@/services/socialService';
+import { ExerciseIllustration } from '@/components/ExerciseIllustration';
+import { getExerciseCatalog } from '@/services/exerciseCatalogService';
 
 interface EditableExercise {
   localId: string;
   exercise_id: string | null;
   exercise_name: string;
   muscle_group: string;
+  image_url?: string | null;
   notes: string;
   sets: EditableSetValue[];
 }
@@ -61,7 +65,9 @@ export function EditWorkoutPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { userId } = useAuth();
+  const { userId: authUserId } = useAuth();
+  const managedStudentId = searchParams.get('student');
+  const userId = managedStudentId || authUserId;
   const { showToast } = useToast();
 
   const isNewMode = !id || id === 'new';
@@ -74,7 +80,10 @@ export function EditWorkoutPage() {
   const [description, setDescription] = useState('');
   const [estimatedDuration, setEstimatedDuration] = useState(45);
   const [source, setSource] = useState<WorkoutSource>('custom');
+  const [gymId, setGymId] = useState('');
+  const [gyms, setGyms] = useState<PartnerGym[]>([]);
   const [exercises, setExercises] = useState<EditableExercise[]>([]);
+  const [catalogItems, setCatalogItems] = useState(EXERCISES_CATALOG);
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
 
   const [previousLoads, setPreviousLoads] = useState<
@@ -87,6 +96,8 @@ export function EditWorkoutPage() {
   const [pendingRemoveExercise, setPendingRemoveExercise] =
     useState<EditableExercise | null>(null);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+  useEffect(() => { if (userId) void getExerciseCatalog(userId).then(setCatalogItems); }, [userId]);
 
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -113,6 +124,7 @@ export function EditWorkoutPage() {
               exercise_id: null,
               exercise_name: ex.exercise_name,
               muscle_group: ex.muscle_group,
+              image_url: null,
               notes: '',
               sets: ex.sets.map((s) => ({
                 localId: createId(),
@@ -157,11 +169,13 @@ export function EditWorkoutPage() {
       setDescription(workout.description ?? '');
       setEstimatedDuration(workout.estimated_duration_min);
       setSource(workout.source);
+      setGymId(workout.gym_id ?? '');
       const loadedExercises = workout.exercises.map((ex) => ({
           localId: ex.id || createId(),
           exercise_id: ex.exercise_id,
           exercise_name: ex.exercise_name,
           muscle_group: ex.muscle_group,
+          image_url: ex.image_url ?? null,
           notes: ex.notes ?? '',
           sets: ex.sets.map((s) => ({
             localId: s.id || createId(),
@@ -192,9 +206,16 @@ export function EditWorkoutPage() {
     void loadInitialData();
   }, [loadInitialData]);
 
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void listMyGyms(userId).then((values) => { if (active) setGyms(values); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [userId]);
+
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    return EXERCISES_CATALOG.filter((item) => {
+    return catalogItems.filter((item) => {
       if (catalogMuscle !== 'Todos' && item.muscle_group !== catalogMuscle) {
         return false;
       }
@@ -204,14 +225,15 @@ export function EditWorkoutPage() {
       }
       return true;
     });
-  }, [catalogMuscle, catalogSearch]);
+  }, [catalogItems, catalogMuscle, catalogSearch]);
 
-  function addExerciseFromCatalog(exerciseName: string, muscleGroup: string) {
+  function addExerciseFromCatalog(exerciseName: string, muscleGroup: string, imageUrl?: string | null, exerciseId?: string | null) {
     const newExercise: EditableExercise = {
       localId: createId(),
-      exercise_id: null,
+      exercise_id: exerciseId ?? null,
       exercise_name: exerciseName,
       muscle_group: muscleGroup,
+      image_url: imageUrl ?? null,
       notes: '',
       sets: [makeDefaultSet()],
     };
@@ -376,11 +398,13 @@ export function EditWorkoutPage() {
       description: description.trim() || null,
       estimated_duration_min: Math.max(5, Number(estimatedDuration) || 45),
       source,
+      gym_id: gymId || null,
       tags: Array.from(new Set(exercises.map((e) => e.muscle_group))),
       exercises: exercises.map((ex) => ({
         exercise_id: ex.exercise_id,
         exercise_name: ex.exercise_name.trim(),
         muscle_group: ex.muscle_group,
+        image_url: ex.image_url ?? null,
         notes: ex.notes.trim() || null,
         sets: ex.sets.map((s) => ({
           set_type: s.set_type,
@@ -418,7 +442,7 @@ export function EditWorkoutPage() {
           title: saveAsNew ? 'Salvo como novo treino!' : 'Treino criado!',
           description: `"${created.name}" foi salvo com sucesso.`,
         });
-        navigate(`/workout/${created.id}`, { replace: true });
+        navigate(`/workout/${created.id}${managedStudentId ? `?student=${managedStudentId}` : ''}`, { replace: true });
       } else {
         const updated = await updateWorkout(userId, id, buildPayload());
         showToast({
@@ -426,7 +450,7 @@ export function EditWorkoutPage() {
           title: 'Alterações salvas!',
           description: `"${updated.name}" atualizado.`,
         });
-        navigate(`/workout/${updated.id}`, { replace: true });
+        navigate(`/workout/${updated.id}${managedStudentId ? `?student=${managedStudentId}` : ''}`, { replace: true });
       }
     } catch (errSave) {
       showToast({
@@ -524,6 +548,9 @@ export function EditWorkoutPage() {
             />
           </div>
         </div>
+        <label htmlFor="workout-gym" className="block text-xs font-bold text-[var(--text-secondary)]">Academia deste treino <span className="font-normal">(opcional)</span>
+          <select id="workout-gym" value={gymId} onChange={(event) => setGymId(event.target.value)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"><option value="">Sem academia vinculada</option>{gyms.map((gym) => <option key={gym.id} value={gym.id}>{gym.display_name} · @{gym.instagram_handle}</option>)}</select>
+        </label>
       </section>
 
       {/* Cabeçalho exercícios */}
@@ -670,6 +697,7 @@ export function EditWorkoutPage() {
                 {expandedExercises[ex.localId] && <div id={`exercise-editor-${ex.localId}`} className="mt-3">
                 {/* Campos do exercício */}
                 <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-3 flex items-center gap-3"><ExerciseIllustration imageUrl={ex.image_url} muscleGroup={ex.muscle_group} className="h-20 w-20" /><div className="min-w-0 flex-1"><label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">Imagem demonstrativa (URL opcional)</label><input type="url" value={ex.image_url ?? ''} onChange={(event) => updateExercise(ex.localId, { image_url: event.target.value || null })} placeholder="https://…" className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]" /></div></div>
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                       Nome do exercício
@@ -863,10 +891,11 @@ export function EditWorkoutPage() {
                   key={`${item.name}-${item.muscle_group}`}
                   type="button"
                   onClick={() =>
-                    addExerciseFromCatalog(item.name, item.muscle_group)
+                    addExerciseFromCatalog(item.name, item.muscle_group, item.image_url, item.id)
                   }
                   className="touch-target flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-left hover:border-emerald-500/40"
                 >
+                  <ExerciseIllustration imageUrl={item.image_url} muscleGroup={item.muscle_group} className="mr-3 h-12 w-12" />
                   <div className="min-w-0 flex-1 pr-2">
                     <p className="line-clamp-2 text-left text-sm font-bold leading-5 text-[var(--text-primary)]">
                       {item.name}

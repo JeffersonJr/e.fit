@@ -33,6 +33,7 @@ create table if not exists public.profiles (
   height_cm numeric(5, 1) check (height_cm between 100 and 250),
   weight_kg numeric(6, 2) check (weight_kg between 25 and 400),
   activity_level text check (activity_level in ('light', 'moderate', 'heavy')),
+  account_type text not null default 'user' check (account_type in ('user', 'personal', 'student')),
   water_goal_ml integer check (water_goal_ml between 250 and 10000),
   equipment text[] not null default '{}',
   notification_preferences jsonb not null default '{"workout_reminders": false, "rest_timer_sound": true}'::jsonb,

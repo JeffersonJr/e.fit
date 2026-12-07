@@ -10,13 +10,14 @@ import {
   Sparkles,
   Wand2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExerciseSetRow } from '@/components/ExerciseSetRow';
 import { WORKOUT_TEMPLATES, type WorkoutTemplate } from '@/data/workoutTemplates';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { createWorkout } from '@/services/workoutService';
+import { listMyGyms, type PartnerGym } from '@/services/socialService';
 
 export function CreateWorkoutPage() {
   const { userId } = useAuth();
@@ -25,6 +26,15 @@ export function CreateWorkoutPage() {
 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [gyms, setGyms] = useState<PartnerGym[]>([]);
+  const [gymId, setGymId] = useState('');
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void listMyGyms(userId).then((values) => { if (active) setGyms(values); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [userId]);
 
   async function handleSaveTemplate(template: WorkoutTemplate) {
     if (!userId || savingId) return;
@@ -36,6 +46,7 @@ export function CreateWorkoutPage() {
         estimated_duration_min: template.estimated_duration_min,
         source: 'template',
         tags: template.tags,
+        gym_id: gymId || null,
         exercises: template.exercises.map((ex) => ({
           exercise_name: ex.exercise_name,
           muscle_group: ex.muscle_group,
@@ -137,6 +148,10 @@ export function CreateWorkoutPage() {
             Templates Rápidos ({WORKOUT_TEMPLATES.length})
           </h2>
         </div>
+
+        <label htmlFor="template-gym" className="block max-w-xl text-xs font-semibold text-[var(--text-secondary)]">Academia para os templates <span className="font-normal">(opcional)</span>
+          <select id="template-gym" value={gymId} onChange={(event) => setGymId(event.target.value)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"><option value="">Sem academia vinculada</option>{gyms.map((gym) => <option key={gym.id} value={gym.id}>{gym.display_name} · @{gym.instagram_handle}</option>)}</select>
+        </label>
 
         <div className="grid gap-3 md:grid-cols-2">
           {WORKOUT_TEMPLATES.map((tpl) => {

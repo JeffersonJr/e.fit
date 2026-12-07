@@ -1,7 +1,8 @@
 import { ArrowLeft, Check, CheckCircle2, ShoppingBasket } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, ShoppingSkeleton } from '@/components/StateViews';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import { useAuth } from '@/hooks/useAuth';
 import {
   loadShoppingChecklist,
@@ -23,7 +24,7 @@ export function ShoppingChecklistPage() {
     try {
       setChecklist(await loadShoppingChecklist(userId));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível carregar o checklist do mercado.');
+      setError(friendlyRequestError(cause, 'Não foi possível carregar sua lista de compras.', 'shopping-list.load'));
     } finally {
       setLoading(false);
     }
@@ -47,7 +48,7 @@ export function ShoppingChecklistPage() {
         ...current,
         items: current.items.map((entry) => entry.id === item.id ? { ...entry, checked: item.checked } : entry),
       }));
-      setError(cause instanceof Error ? cause.message : 'Não foi possível salvar o estado deste item.');
+      setError(friendlyRequestError(cause, 'Não foi possível atualizar este item. Tente novamente.', 'shopping-list.update'));
     } finally {
       setSavingItemId(null);
     }
@@ -74,7 +75,7 @@ export function ShoppingChecklistPage() {
         </div>
       </header>
 
-      {loading ? <LoadingState message="Carregando itens da sua lista..." /> : error && checklist.items.length === 0 ? <ErrorState message={error} onRetry={() => void load()} /> : checklist.items.length === 0 ? (
+      {loading ? <ShoppingSkeleton /> : error && checklist.items.length === 0 ? <ErrorState message={error} onRetry={() => void load()} /> : checklist.items.length === 0 ? (
         <EmptyState
           icon={<ShoppingBasket className="h-6 w-6" aria-hidden="true" />}
           title="Sua lista está vazia"

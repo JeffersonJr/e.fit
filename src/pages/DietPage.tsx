@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   computeMealMacros,
@@ -23,7 +23,8 @@ import {
   MEAL_ICONS,
   MealCard,
 } from '@/components/MealCard';
-import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { DietSkeleton, EmptyState, ErrorState } from '@/components/StateViews';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { recordAppActivity } from '@/services/activityService';
@@ -44,6 +45,8 @@ import { getWeeklyRoutine } from '@/services/routineService';
 import type { Diet, IngredientUnit } from '@/types';
 import { recordStreakAction } from '@/services/streakService';
 import { useStreak } from '@/hooks/useStreak';
+import { getFamilyShoppingItems, loadDietActiveChoices, saveDietActiveChoice, type FamilyShoppingDietItem } from '@/services/familyService';
+import { listMealComplianceLogs, uploadMealCompliancePhoto, type MealComplianceLog } from '@/services/mealComplianceService';
 
 interface EditableVariant {
   localId: string;
@@ -78,13 +81,14 @@ interface EditableMeal {
 const UNITS: IngredientUnit[] = ['g', 'ml', 'un', 'col'];
 type ShoppingPeriod = 7 | 30;
 
-function shoppingItemKey(name: string, unit: IngredientUnit): string {
+function shoppingItemKey(name: string, unit: IngredientUnit, category = ''): string {
   const normalized = name
     .trim()
     .toLocaleLowerCase('pt-BR')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  return `${normalized}__${unit}`;
+  const normalizedCategory = category.trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return `${normalized}__${unit}${normalizedCategory ? `__${normalizedCategory}` : ''}`;
 }
 
 function getPackageReference(name: string, unit: IngredientUnit) {
@@ -241,7 +245,12 @@ function createDefaultMeal(): EditableMeal {
 
 export function DietPage() {
   const navigate = useNavigate();
-  const { userId } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { userId: authUserId, profile, supabaseUser } = useAuth();
+  const managedStudentId = searchParams.get('student');
+  const isManagedView = Boolean(managedStudentId && managedStudentId !== authUserId);
+  const canEditPlan = profile?.account_type !== 'student' || supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const userId = managedStudentId || authUserId;
   const { showToast } = useToast();
   const { streak, loading: streakLoading, error: streakError, refresh: refreshStreak } = useStreak(userId);
   const [streakActionSaving, setStreakActionSaving] = useState(false);
@@ -253,6 +262,9 @@ export function DietPage() {
   // Estado local de visualização (opções de refeição e variantes de ingrediente)
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [familyDietItems, setFamilyDietItems] = useState<FamilyShoppingDietItem[]>([]);
+  const [mealLogs, setMealLogs] = useState<MealComplianceLog[]>([]);
+  const [photoBusyMealId, setPhotoBusyMealId] = useState<string | null>(null);
 
   // Lista de compras
   const [shoppingOpen, setShoppingOpen] = useState(false);
@@ -326,8 +338,24 @@ export function DietPage() {
     try {
       const data = await getActiveDiet(userId);
       setDiet(data);
+      setSelectedOptions({});
+      setSelectedVariants({});
+      if (data) {
+        const choices = await loadDietActiveChoices(userId, data.id);
+        const groups = groupDietMeals(data.meals);
+        const options: Record<string,number> = {};
+        const variants: Record<string,string> = {};
+        for (const choice of choices) {
+          const group = groups.find((item) => item.key === choice.group_key);
+          const index = group?.options.findIndex((option) => option.meal.id === choice.selected_meal_id) ?? -1;
+          if (group && index >= 0) options[group.key] = index;
+          Object.assign(variants, choice.selected_variants ?? {});
+        }
+        setSelectedOptions(options); setSelectedVariants(variants);
+        setMealLogs(await listMealComplianceLogs(userId,data.id));
+      } else { setMealLogs([]); }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao carregar dieta.');
+      setError(friendlyRequestError(err, 'Não foi possível carregar sua dieta.', 'diet.load'));
     } finally {
       setLoading(false);
     }
@@ -363,10 +391,12 @@ export function DietPage() {
     setInventoryLoading(true);
     setInventoryError(null);
     try {
-      const [saved, routine] = await Promise.all([
+      const [saved, routine, familyItems] = await Promise.all([
         loadShoppingChecklist(userId),
         getWeeklyRoutine(userId),
+        getFamilyShoppingItems(),
       ]);
+      setFamilyDietItems(familyItems);
       setTrainingDaysPerWeek(new Set(routine.filter((entry) => entry.routine_type === 'workout').map((entry) => entry.weekday)).size);
       if (saved.items.length > 0) setShoppingPeriod(saved.period_days);
       const savedPlans: Record<string, { unitsPerPackage: number; packageCount: number | null }> = {};
@@ -396,6 +426,17 @@ export function DietPage() {
     () => (diet ? groupDietMeals(diet.meals) : []),
     [diet]
   );
+
+  async function handleMealPhoto(meal: import('@/types').DietMeal, file: File) {
+    if (!userId || !diet) return;
+    setPhotoBusyMealId(meal.id);
+    try {
+      await uploadMealCompliancePhoto(userId,diet.id,meal.id,meal.name,file);
+      setMealLogs(await listMealComplianceLogs(userId,diet.id));
+      showToast({ type:'success',title:'Refeição registrada',description:'Sua foto e o horário foram salvos na rotina de hoje.' });
+    } catch (cause) { showToast({ type:'error',title:'Não foi possível salvar a foto',description:friendlyRequestError(cause, 'Confira a imagem e tente novamente.', 'diet.meal-photo.upload') }); }
+    finally { setPhotoBusyMealId(null); }
+  }
 
   const nutritionFoods = useMemo(() => {
     const foods = new Map(NUTRITION_LIBRARY.map((food) => [food.name.toLocaleLowerCase('pt-BR'), food]));
@@ -469,7 +510,7 @@ export function DietPage() {
   const shoppingItems = useMemo(() => {
     const map = new Map<
       string,
-      { key: string; legacyInventoryKeys: string[]; name: string; dietNames: string[]; quantity: number; trainingQuantity: number; unit: IngredientUnit; category: string; cookingConversion: ReturnType<typeof estimateRawConversion> }
+      { key: string; legacyInventoryKeys: string[]; name: string; dietNames: string[]; quantity: number; trainingQuantity: number; familyQuantity: number; familyTrainingQuantity: number; unit: IngredientUnit; category: string; cookingConversion: ReturnType<typeof estimateRawConversion> }
     >();
 
     for (const group of mealGroups) {
@@ -491,7 +532,7 @@ export function DietPage() {
 
         const cookingConversion = estimateRawConversion(active.name, active.unit);
         const dietKey = shoppingItemKey(active.name, active.unit);
-        const key = shoppingItemKey(cookingConversion?.rawName ?? active.name, active.unit);
+        const key = shoppingItemKey(cookingConversion?.rawName ?? active.name, active.unit, ing.category);
         const existing = map.get(key);
         if (existing) {
           if (!existing.legacyInventoryKeys.includes(dietKey)) existing.legacyInventoryKeys.push(dietKey);
@@ -506,6 +547,8 @@ export function DietPage() {
             legacyInventoryKeys: [dietKey],
             quantity: meal.training_days_only ? 0 : Number(active.quantity || 0),
             trainingQuantity: meal.training_days_only ? Number(active.quantity || 0) : 0,
+            familyQuantity: 0,
+            familyTrainingQuantity: 0,
             unit: active.unit,
             category: ing.category,
             cookingConversion,
@@ -514,15 +557,28 @@ export function DietPage() {
       }
     }
 
+    for (const row of familyDietItems) {
+      const conversion = estimateRawConversion(row.ingredient_name,row.unit);
+      const name = conversion?.rawName ?? row.ingredient_name.trim();
+      const key = shoppingItemKey(name,row.unit,row.category);
+      const existing = map.get(key);
+      if (existing) {
+        if (!existing.dietNames.includes(row.ingredient_name.trim())) existing.dietNames.push(row.ingredient_name.trim());
+        if (row.training_days_only) existing.familyTrainingQuantity += row.quantity * row.training_days_per_week / 7;
+        else existing.familyQuantity += row.quantity;
+      } else {
+        map.set(key,{ key,name,dietNames:[row.ingredient_name.trim()],legacyInventoryKeys:[shoppingItemKey(row.ingredient_name,row.unit)],quantity:0,trainingQuantity:0,familyQuantity:row.training_days_only?0:row.quantity,familyTrainingQuantity:row.training_days_only?row.quantity*row.training_days_per_week/7:0,unit:row.unit,category:row.category,cookingConversion:conversion });
+      }
+    }
     return Array.from(map.values());
-  }, [mealGroups, selectedOptions, selectedVariants]);
+  }, [mealGroups, selectedOptions, selectedVariants, familyDietItems]);
 
   const shoppingPlan = useMemo(
     () =>
       shoppingItems.map((item) => {
         const key = item.key;
         const plannedTrainingDays = trainingDaysPerWeek * shoppingPeriod / 7;
-        const dietRequired = item.quantity * shoppingPeriod + item.trainingQuantity * plannedTrainingDays;
+        const dietRequired = (item.quantity + item.familyQuantity) * shoppingPeriod + item.trainingQuantity * plannedTrainingDays + item.familyTrainingQuantity * shoppingPeriod;
         const defaultFactor = item.cookingConversion?.rawPerCooked ?? 1;
         const conversionFactor = item.cookingConversion
           ? Math.max(0.1, Number(rawConversionFactors[key] ?? defaultFactor) || defaultFactor)
@@ -574,6 +630,7 @@ export function DietPage() {
   );
 
   function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
+    if (!canEditPlan) return;
     setEditorError(null);
     setSeparateCarbohydrates(false);
     setFoodSearch({});
@@ -1029,7 +1086,7 @@ export function DietPage() {
     }
   }
 
-  if (loading) return <LoadingState message="Carregando sua dieta..." />;
+  if (loading) return <DietSkeleton />;
   if (error) return <ErrorState message={error} onRetry={() => void loadDiet()} />;
 
   // Modo Edição da Dieta
@@ -1577,22 +1634,22 @@ export function DietPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          {!isManagedView && <button
             type="button"
             onClick={() => void openShoppingList()}
             className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-bold text-[var(--text-primary)] hover:border-sky-500/40"
           >
             <ShoppingCart className="h-4 w-4 text-sky-500" aria-hidden="true" />
             Lista de Compras
-          </button>
-          <button
+          </button>}
+          {canEditPlan && <button
             type="button"
             onClick={() => openEditor(diet)}
             className="touch-target efit-gradient inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-zinc-950 shadow-sm"
           >
             <Edit3 className="h-4 w-4" aria-hidden="true" />
             Editar
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -1607,7 +1664,7 @@ export function DietPage() {
 
       <section className="efit-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" aria-label="Ação de consistência alimentar">
         <div className="flex items-center gap-3"><Flame className="h-5 w-5 shrink-0 fill-orange-500/20 text-orange-500" /><div><p className="text-sm font-bold text-[var(--text-primary)]">Dieta de hoje</p><p className="text-xs text-[var(--text-secondary)]">Registre sua consulta/interação para contar como ação real na ofensiva.</p></div></div>
-        {streakError ? <button type="button" onClick={() => void refreshStreak()} className="touch-target text-xs font-bold text-red-500 underline">Erro ao carregar · tentar</button> : streak.todayCounted ? <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Ação de hoje contabilizada</span> : <button type="button" disabled={streakLoading || streakActionSaving} onClick={() => void registerDietInteraction()} className="touch-target rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 text-xs font-bold text-orange-600 disabled:opacity-50 dark:text-orange-300">{streakActionSaving ? 'Registrando…' : 'Registrar dieta de hoje'}</button>}
+      {!isManagedView && (streakError ? <button type="button" onClick={() => void refreshStreak()} className="touch-target text-xs font-bold text-red-500 underline">Erro ao carregar · tentar</button> : streak.todayCounted ? <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Ação de hoje contabilizada</span> : <button type="button" disabled={streakLoading || streakActionSaving} onClick={() => void registerDietInteraction()} className="touch-target rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 text-xs font-bold text-orange-600 disabled:opacity-50 dark:text-orange-300">{streakActionSaving ? 'Registrando…' : 'Registrar dieta de hoje'}</button>)}
       </section>
 
       {/* Resumo diário de calorias e macros */}
@@ -1640,19 +1697,21 @@ export function DietPage() {
 
       {/* Cards de refeição agrupados por "- Opção N" ou simples */}
       <div className="space-y-4">
+        {isManagedView&&<p className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-xs text-[var(--text-secondary)]">Visualização profissional. As alterações são salvas na dieta do aluno, respeitando o vínculo ativo.</p>}
         {mealGroups.map((group) => (
           <MealCard
             key={group.key}
             group={group}
             selectedOptionIndex={selectedOptions[group.key] ?? 0}
             onSelectOptionIndex={(idx) =>
-              setSelectedOptions((prev) => ({ ...prev, [group.key]: idx }))
+              { setSelectedOptions((prev) => ({ ...prev, [group.key]: idx })); const chosen=group.options[idx]?.meal; if(userId && diet && chosen) void saveDietActiveChoice(userId,diet.id,group.key,chosen.id,Object.fromEntries(chosen.ingredients.flatMap((ing)=>selectedVariants[ing.id]?[[ing.id,selectedVariants[ing.id]]]:[]))).catch(()=>showToast({type:'error',title:'Opção não sincronizada',description:'Sua seleção foi mantida neste aparelho.'})); }
             }
             selectedVariants={selectedVariants}
             onEditMeal={(mealId) => openEditor(diet, mealId)}
-            onSelectVariant={(ingId, varId) =>
-              setSelectedVariants((prev) => ({ ...prev, [ingId]: varId }))
-            }
+            onSelectVariant={(ingId, varId) => { const next={...selectedVariants,[ingId]:varId}; setSelectedVariants(next); const meal=group.options[Math.min(selectedOptions[group.key]??0,group.options.length-1)]?.meal; if(userId && diet && meal) void saveDietActiveChoice(userId,diet.id,group.key,meal.id,Object.fromEntries(meal.ingredients.flatMap((ing)=>next[ing.id]?[[ing.id,next[ing.id]]]:[]))).catch(()=>showToast({type:'error',title:'Variante não sincronizada',description:'Sua escolha foi mantida neste aparelho.'})); }}
+            compliance={mealLogs.filter((log) => log.meal_id === group.options[Math.min(selectedOptions[group.key]??0,group.options.length-1)]?.meal.id && log.consumed_date === new Date().toISOString().slice(0,10))[0] ?? null}
+            uploadingPhoto={photoBusyMealId === group.options[Math.min(selectedOptions[group.key]??0,group.options.length-1)]?.meal.id}
+            onLogPhoto={isManagedView ? undefined : (meal,file)=>void handleMealPhoto(meal,file)}
           />
         ))}
       </div>
@@ -1684,7 +1743,7 @@ export function DietPage() {
             </div>
 
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Considera apenas uma alternativa por refeição: a opção selecionada na tela da dieta.
+              Considera uma alternativa por refeição e as variantes escolhidas. {familyDietItems.length ? `Inclui também ${new Set(familyDietItems.map((item) => item.member_id)).size} familiar(es) vinculado(s).` : 'Convide familiares no Perfil para somar as dietas deles.'}
             </p>
 
             <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5">

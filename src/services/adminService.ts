@@ -41,6 +41,13 @@ export interface AdminDashboardData {
   users: AdminUserRow[];
   activity: AdminActivityRow[];
   feedback: AdminFeedbackRow[];
+  error_logs: AdminErrorLogRow[];
+}
+
+export interface AdminErrorLogRow {
+  id: string; user_id: string | null; email: string | null; severity: string;
+  error_name: string; message: string; context: string; route: string | null;
+  platform: string | null; created_at: string;
 }
 
 export interface AdminDashboardFilters {
@@ -84,6 +91,13 @@ export async function loadAdminDashboard(filters: AdminDashboardFilters): Promis
   });
   if (error) throw error;
   return data as unknown as AdminDashboardData;
+}
+
+export async function loadAdminErrorLogs(): Promise<AdminErrorLogRow[]> {
+  if (!supabase) throw new Error('O painel exige uma sessão Supabase autenticada.');
+  const { data, error } = await supabase.rpc('admin_error_logs', { p_limit: 100 });
+  if (error) throw error;
+  return (data ?? []) as AdminErrorLogRow[];
 }
 
 export async function updateAdminFeedbackStatus(feedbackId: string, status: AdminFeedbackRow['status']): Promise<void> {

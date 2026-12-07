@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import type { DailyActivityLevel, Profile, ProfileSex, TrainingGoal, TrainingLevel } from '@/types';
+import type { DailyActivityLevel, AccountType, Profile, ProfileSex, TrainingGoal, TrainingLevel } from '@/types';
 import { readLocalUserData, writeLocalUserData } from './localStore';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -71,13 +71,15 @@ export async function getProfile(userId: string): Promise<Profile | null> {
 export async function updateProfileLevel(
   userId: string,
   level: TrainingLevel,
-  details?: OnboardingProfileDetails
+  details?: OnboardingProfileDetails,
+  accountType: AccountType = 'user'
 ): Promise<Profile> {
   if (!supabase) {
     const store = readLocalUserData(userId);
     const updated: Profile = {
       ...store.profile,
       ...(details ?? {}),
+      account_type: accountType,
       level,
       onboarding_done: true,
       updated_at: new Date().toISOString(),
@@ -88,19 +90,16 @@ export async function updateProfileLevel(
 
   await assertCurrentSupabaseUser(userId);
 
-  const { data, error } = await supabase
-    .from('profiles')
-    .upsert(
-      {
-        id: userId,
-        ...(details ?? {}),
-        level,
-        onboarding_done: true,
-      },
-      { onConflict: 'id' }
-    )
-    .select('*')
-    .single();
+  const { data, error } = await supabase.rpc('complete_user_onboarding', {
+    p_account_type: accountType,
+    p_level: level,
+    p_name: details?.name ?? '',
+    p_age_years: details?.age_years ?? null,
+    p_height_cm: details?.height_cm ?? null,
+    p_weight_kg: details?.weight_kg ?? null,
+    p_sex: details?.sex ?? null,
+    p_activity_level: details?.activity_level ?? null,
+  });
 
   if (error) throwProfileRequestError(error);
   return data as Profile;

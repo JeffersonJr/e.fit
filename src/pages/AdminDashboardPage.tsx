@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ShieldCheck, Users, Activity, MessageSquareText, RefreshCw, Trash2 } from 'lucide-react';
+import { ShieldCheck, Users, Activity, MessageSquareText, RefreshCw, Trash2, TriangleAlert } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import { useAuth } from '@/hooks/useAuth';
 import {
   loadAdminDashboard,
+  loadAdminErrorLogs,
   loadAdminPresence,
   deleteAdminFeedback,
   deleteAdminUser,
@@ -14,8 +15,9 @@ import {
   type AdminFeedbackRow,
   type AdminUserRow,
 } from '@/services/adminService';
+import { ProfessionalBillingSettings } from '@/components/ProfessionalBillingSettings';
 
-const EMPTY_DATA: AdminDashboardData = { users: [], activity: [], feedback: [] };
+const EMPTY_DATA: AdminDashboardData = { users: [], activity: [], feedback: [], error_logs: [] };
 const EMPTY_FILTERS: AdminDashboardFilters = { userId: '', from: '', to: '', action: '' };
 const FEEDBACK_COLUMNS: { status: AdminFeedbackRow['status']; label: string; accent: string }[] = [
   { status: 'new', label: 'Novos', accent: 'border-t-sky-500' },
@@ -74,7 +76,8 @@ export function AdminDashboardPage() {
     setError(null);
     setDenied(false);
     try {
-      setData(await loadAdminDashboard(nextFilters));
+      const [dashboard, errorLogs] = await Promise.all([loadAdminDashboard(nextFilters), loadAdminErrorLogs()]);
+      setData({ ...dashboard, error_logs: errorLogs });
       setAuthorized(true);
     } catch (cause) {
       const value = cause as { code?: string; message?: string };
@@ -198,11 +201,17 @@ export function AdminDashboardPage() {
       {loading && <p role="status" className="efit-surface rounded-2xl border p-5 text-sm text-[var(--text-secondary)]">Carregando dados administrativos...</p>}
 
       {!loading && !error && <>
+        <ProfessionalBillingSettings />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <SummaryCard icon={<Users className="h-4 w-4" />} label="Usuários" value={data.users.length} />
           <SummaryCard icon={<Activity className="h-4 w-4" />} label="Registros de atividade" value={data.activity.length} />
           <SummaryCard icon={<MessageSquareText className="h-4 w-4" />} label="Feedbacks" value={data.feedback.length} />
         </div>
+
+        <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+          <div className="flex items-center gap-2"><TriangleAlert className="h-4 w-4 text-amber-500"/><h2 className="text-sm font-extrabold">Erros críticos</h2><span className="text-xs text-[var(--text-muted)]">{data.error_logs.length} recentes</span></div>
+          {data.error_logs.length === 0 ? <p className="mt-3 text-sm text-[var(--text-muted)]">Nenhum erro crítico registrado.</p> : <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">{data.error_logs.map((item) => <article key={item.id} className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-bold">{item.error_name} · {item.email || 'Conta removida'}</p><time className="text-[11px] text-[var(--text-muted)]">{formatDate(item.created_at)}</time></div><p className="mt-1 break-words text-xs text-[var(--text-secondary)]">{item.message}</p><p className="mt-1 break-all text-[11px] text-[var(--text-muted)]">{item.context} · {item.route || '/'} · {item.platform || 'unknown'}</p></article>)}</div>}
+        </section>
 
         <section className="efit-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4" aria-label="Filtro de presença dos usuários">
           <div><h2 className="text-sm font-extrabold">Presença</h2><p className="text-xs text-[var(--text-secondary)]">{onlineCount} online agora · {recentCount} ativos nas últimas 24 h</p></div>

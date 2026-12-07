@@ -8,6 +8,7 @@ import { generateAiWorkoutRoutine, type AiGeneratedWorkout, type AiWizardParams 
 import { saveDiet } from '@/services/dietService';
 import { createWorkout } from '@/services/workoutService';
 import type { ProfileSex, TrainingLevel } from '@/types';
+import { AiCore } from '@/components/AiCore';
 
 type Props = { mode: 'diet' | 'combined' };
 type Step = 1 | 2 | 3 | 'preview';
@@ -34,6 +35,7 @@ export function CreateAiDietPage({ mode }: Props) {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>(1);
   const [generating, setGenerating] = useState(false);
+  const [generationFailed, setGenerationFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dietName, setDietName] = useState('Plano alimentar sugerido');
   const [triage, setTriage] = useState<DietTriage>({
@@ -66,8 +68,10 @@ export function CreateAiDietPage({ mode }: Props) {
     if (triage.weightKg != null && triage.weightKg <= 0) { showToast({ type: 'error', title: 'Informe um peso válido.' }); return; }
     if (triage.heightCm != null && triage.heightCm <= 0) { showToast({ type: 'error', title: 'Informe uma altura válida.' }); return; }
     if (triage.ageYears != null && (triage.ageYears < 13 || triage.ageYears > 110)) { showToast({ type: 'error', title: 'Confira a idade informada.' }); return; }
+    setGenerationFailed(false);
     setGenerating(true);
     window.setTimeout(() => {
+      try {
       const trainingDays = combined ? (training.scheduleMode === 'single' ? 1 : training.daysPerWeek) : triage.trainingDaysPerWeek;
       const normalizedTraining = combined ? { ...training, daysPerWeek: trainingDays } : null;
       const generated = generateAiDiet({ ...triage, trainingDaysPerWeek: trainingDays }, normalizedTraining, safeName);
@@ -91,6 +95,11 @@ export function CreateAiDietPage({ mode }: Props) {
       setResult(generated);
       setGenerating(false);
       setStep('preview');
+      } catch (error) {
+        setGenerationFailed(true);
+        setGenerating(false);
+        showToast({ type: 'error', title: 'Não foi possível gerar o plano', description: error instanceof Error ? error.message : 'Tente novamente.' });
+      }
     }, 180);
   }
   async function savePlan() {
@@ -123,7 +132,7 @@ export function CreateAiDietPage({ mode }: Props) {
     } finally { setSaving(false); }
   }
 
-  return <main className="mx-auto w-full max-w-4xl space-y-5 pb-10">
+  return <div className="mx-auto w-full max-w-4xl space-y-5 pb-10">
     <div className="flex items-center justify-between gap-3">
       <Link to="/create/ai" className="touch-target inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-secondary)]"><ArrowLeft className="h-4 w-4" /> Opções de criação</Link>
       <span className="text-xs font-bold uppercase tracking-wide text-emerald-500">{step === 'preview' ? 'Revisão' : `Etapa ${step} de ${combined ? 3 : 2}`}</span>
@@ -132,6 +141,7 @@ export function CreateAiDietPage({ mode }: Props) {
     <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="efit-gradient h-full rounded-full transition-all" style={{ width: `${progress}%` }} /></div>
     <aside className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm leading-relaxed text-amber-800 dark:text-amber-200"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" /><p><strong>Orientação importante:</strong> {DISCLAIMER}</p></aside>
 
+    {(generating || result || generationFailed) && <div className="efit-surface flex items-center gap-3 rounded-2xl border px-4 py-2"><AiCore state={generationFailed ? 'error' : generating ? 'thinking' : 'success'} size={68}/><p className="text-sm font-semibold text-[var(--text-secondary)]">{generationFailed ? 'Não foi possível gerar desta vez. Revise os dados e tente novamente.' : generating ? 'Organizando suas sugestões…' : 'Sugestão pronta para revisar'}</p></div>}
     {step === 1 && <section className="efit-surface space-y-5 rounded-3xl border p-4 sm:p-6">
       <div><h2 className="text-lg font-extrabold text-[var(--text-primary)]">1. Seu contexto e rotina</h2><p className="text-sm text-[var(--text-secondary)]">Dados corporais são opcionais; ajudam apenas a estimar referências gerais.</p></div>
       <Field label="Nome do plano"><input className={inputClass} maxLength={80} value={dietName} onChange={(e) => setDietName(e.target.value)} /></Field>
@@ -192,5 +202,5 @@ export function CreateAiDietPage({ mode }: Props) {
       </div>}
       <div className="flex flex-wrap justify-between gap-2"><button type="button" onClick={()=>setStep(combined ? 3 : 2)} className="touch-target rounded-xl border px-4 font-semibold text-[var(--text-secondary)]">Voltar e ajustar</button><button type="button" onClick={savePlan} disabled={saving || !result.diet.name.trim()} className="efit-gradient touch-target inline-flex items-center gap-2 rounded-xl px-5 font-bold text-zinc-950 disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <Check className="h-4 w-4"/>}{saving ? 'Salvando…' : combined ? 'Salvar Dieta + Treino' : 'Salvar Dieta'}</button></div>
     </section>}
-  </main>;
+  </div>;
 }

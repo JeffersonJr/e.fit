@@ -14,11 +14,15 @@ import { listSessions } from '@/services/sessionService';
 import { useStreak } from '@/hooks/useStreak';
 import type { ProfileSex, TrainingGoal } from '@/types';
 import { DEFAULT_PUSH_PREFERENCES, loadPushPreferences, savePushPreferences, type PushPreferences } from '@/services/pushService';
+import { ProfileActivitySkeleton, ProfilePreferencesSkeleton, ProfileSkeleton } from '@/components/PageSkeletons';
+import { ProfileSocialSettings } from '@/components/ProfileSocialSettings';
+import { FamilyLinksPanel } from '@/components/FamilyLinksPanel';
 
 export function ProfilePage() {
   const {
     supabaseUser,
     userId,
+    loading: authLoading,
     profile,
     isLocalFallback,
     saveProfileName,
@@ -91,7 +95,7 @@ export function ProfilePage() {
         lastWorkoutAt: completed[0]?.completed_at ?? completed[0]?.started_at ?? null,
       });
     } catch (error) {
-      setActivityError(error instanceof Error ? error.message : 'Não foi possível carregar sua atividade.');
+      setActivityError(friendlyRequestError(error, 'Não foi possível carregar sua atividade.', 'profile.activity.load'));
     } finally { setActivityBusy(false); }
   }, [userId]);
 
@@ -217,7 +221,7 @@ export function ProfilePage() {
       await refreshProfile();
       showToast({ type: 'success', title: 'Perfil corporal atualizado' });
     } catch (error) {
-      showToast({ type: 'error', title: 'Não foi possível atualizar o perfil', description: error instanceof Error ? error.message : 'Tente novamente.' });
+      showToast({ type: 'error', title: 'Não foi possível atualizar o perfil', description: friendlyRequestError(error, 'Tente novamente em instantes.', 'profile.sex.update') });
     } finally {
       setSexSaving(false);
     }
@@ -283,12 +287,14 @@ export function ProfilePage() {
       showToast({
         type: 'error',
         title: 'Não foi possível sair da conta',
-        description: error instanceof Error ? error.message : 'Tente novamente.',
+        description: friendlyRequestError(error, 'Tente novamente em instantes.', 'profile.sign-out'),
       });
     } finally {
       setSigningOut(false);
     }
   }
+
+  if (authLoading) return <ProfileSkeleton />;
 
   return (
     <div className="space-y-5 pb-8">
@@ -303,6 +309,9 @@ export function ProfilePage() {
           Gerencie seu acesso ao e.fit e suas preferências.
         </p>
       </header>
+
+      {userId && <ProfileSocialSettings userId={userId} profile={profile} onSaved={refreshProfile} />}
+      {userId && !isLocalFallback && <FamilyLinksPanel />}
 
       <section className="efit-surface space-y-4 rounded-3xl border p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-4">
@@ -353,7 +362,7 @@ export function ProfilePage() {
           </div>
           <div className="rounded-2xl bg-[var(--bg-elevated)] p-4">
             <div className="flex items-center gap-2 text-sky-600"><Activity className="h-4 w-4" /><span className="text-xs font-bold uppercase">Atividade</span></div>
-            {activityBusy ? <p role="status" className="mt-2 text-sm text-[var(--text-secondary)]">Carregando atividade…</p> : activityError ? <div className="mt-2 flex items-center gap-2 text-xs text-red-500"><span>{activityError}</span><button type="button" onClick={() => void loadActivity()} className="shrink-0 font-bold underline">Tentar</button></div> : <><p className="mt-2 text-sm font-bold text-[var(--text-primary)]">{activity.recentCount} treinos nos últimos 30 dias</p><p className="text-xs text-[var(--text-secondary)]">{activity.completedCount} sessões concluídas no total{activity.lastWorkoutAt ? ` · último treino ${new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'}).format(new Date(activity.lastWorkoutAt))}` : ''}</p></>}
+            {activityBusy ? <ProfileActivitySkeleton /> : activityError ? <div className="mt-2 flex items-center gap-2 text-xs text-red-500"><span>{friendlyRequestError(activityError, 'Não foi possível carregar sua atividade.')}</span><button type="button" onClick={() => void loadActivity()} className="shrink-0 font-bold underline">Tentar</button></div> : <><p className="mt-2 text-sm font-bold text-[var(--text-primary)]">{activity.recentCount} treinos nos últimos 30 dias</p><p className="text-xs text-[var(--text-secondary)]">{activity.completedCount} sessões concluídas no total{activity.lastWorkoutAt ? ` · último treino ${new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'}).format(new Date(activity.lastWorkoutAt))}` : ''}</p></>}
           </div>
         </div>
       </section>
@@ -518,7 +527,7 @@ export function ProfilePage() {
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600"><Bell className="h-5 w-5" aria-hidden="true" /></span>
           <div><h2 className="text-sm font-extrabold text-[var(--text-primary)]">Notificações</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Escolha lembretes diários e avisos de retorno. O horário segue o fuso deste dispositivo ({pushDraft.timezone}).</p></div>
         </div>
-        {pushLoading ? <p role="status" className="text-sm text-[var(--text-secondary)]">Carregando preferências…</p> : canManageAuth ? <form onSubmit={(event) => void handlePushSave(event)} className="space-y-3">
+        {pushLoading ? <ProfilePreferencesSkeleton /> : canManageAuth ? <form onSubmit={(event) => void handlePushSave(event)} className="space-y-3">
           <label className="flex items-start gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3">
             <input type="checkbox" checked={pushDraft.reminders_enabled} disabled={pushSaving} onChange={(event) => setPushDraft((value) => ({ ...value, reminders_enabled: event.target.checked }))} className="mt-1 h-4 w-4 accent-emerald-500" />
             <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-[var(--text-primary)]">Lembrete diário</span><span className="mt-0.5 block text-xs text-[var(--text-secondary)]">Receba um lembrete se ainda não houve atividade hoje.</span></span>

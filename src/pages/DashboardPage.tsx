@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart, type ChartPoint } from '@/components/MiniCharts';
 import { ProgressStat } from '@/components/StatCards';
-import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState } from '@/components/StateViews';
 import { WorkoutCard } from '@/components/WorkoutCard';
 import { HomeUpdateNotice } from '@/components/HomeUpdateNotice';
 import { useAuth } from '@/hooks/useAuth';
@@ -32,7 +32,10 @@ import type { WeeklyRoutine, Workout, WorkoutSession } from '@/types';
 import { useStreak } from '@/hooks/useStreak';
 import { recordStreakAction } from '@/services/streakService';
 import { useToast } from '@/hooks/useToast';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import { WaterIntakeWidget } from '@/components/WaterIntakeWidget';
+import { AiCore } from '@/components/AiCore';
+import { WorkoutCardsSkeleton } from '@/components/PageSkeletons';
 
 const LEVEL_LABELS = {
   beginner: 'Iniciante',
@@ -85,7 +88,7 @@ export function DashboardPage() {
       setRoutines(rData);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Erro ao carregar o dashboard.'
+        friendlyRequestError(err, 'Não foi possível carregar seus dados iniciais.', 'dashboard.load')
       );
     } finally {
       setLoading(false);
@@ -308,6 +311,11 @@ export function DashboardPage() {
             {isRestDay && streakError && <button type="button" onClick={() => void refreshStreak()} className="text-xs font-semibold text-red-500 underline">Não foi possível carregar a ofensiva · tentar novamente</button>}
           </div>
 
+          <Link to="/create/ai" className="group flex items-center gap-3 self-start rounded-2xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 transition hover:border-emerald-500/40 sm:self-center" aria-label="Abrir criação assistida por IA">
+            <AiCore size={64} state="idle" />
+            <span className="pr-2"><span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">Núcleo de I.A.</span><span className="mt-1 block text-xs font-semibold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">Criar com inteligência</span></span>
+          </Link>
+
           {dayStatus.ctaWorkout && (
             <Link
               to={`/active-workout/${dayStatus.ctaWorkout.id}`}
@@ -423,7 +431,7 @@ export function DashboardPage() {
         </div>
 
         {loading ? (
-          <LoadingState message="Carregando treinos..." />
+          <WorkoutCardsSkeleton />
         ) : error ? (
           <ErrorState message={error} onRetry={() => void loadData()} />
         ) : workouts.length === 0 ? (

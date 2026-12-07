@@ -7,7 +7,7 @@ import { ONBOARDING_LEVELS } from '@/data/onboardingSeed';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { completeOnboarding } from '@/services/onboardingService';
-import type { DailyActivityLevel, ProfileSex, TrainingLevel } from '@/types';
+import type { AccountType, DailyActivityLevel, ProfileSex, TrainingLevel } from '@/types';
 
 const ACTIVITY_OPTIONS: Array<{
   value: DailyActivityLevel;
@@ -43,6 +43,7 @@ export function OnboardingPage() {
   const [sex, setSex] = useState<ProfileSex | ''>(profile?.sex ?? '');
   const [activity, setActivity] = useState<DailyActivityLevel>(profile?.activity_level ?? 'moderate');
   const [selectedLevel, setSelectedLevel] = useState<TrainingLevel | null>(profile?.level ?? null);
+  const [accountType, setAccountType] = useState<AccountType>(profile?.account_type ?? 'user');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,7 +87,7 @@ export function OnboardingPage() {
         weight_kg: numericWeight,
         sex,
         activity_level: activity,
-      });
+      }, accountType);
       await refreshProfile();
       if (result.warnings.length > 0) {
         showToast({ type: 'warning', title: 'Perfil salvo com avisos', description: result.warnings[0] });
@@ -124,7 +125,7 @@ export function OnboardingPage() {
             <p className="mt-1.5 text-sm text-[var(--text-secondary)]">Essas informações ajudam a adaptar sua experiência. Você poderá revisar seu perfil depois.</p>
           </div>
 
-          {step === 0 && <div className="mt-6"><label htmlFor="onboarding-name" className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">Nome ou apelido</label><input id="onboarding-name" autoComplete="given-name" maxLength={48} value={name} onChange={(event) => setName(event.target.value)} placeholder="Como prefere ser chamado?" className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-sm" /></div>}
+          {step === 0 && <div className="mt-6 space-y-5"><div><label htmlFor="onboarding-name" className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">Nome ou apelido</label><input id="onboarding-name" autoComplete="given-name" maxLength={48} value={name} onChange={(event) => setName(event.target.value)} placeholder="Como prefere ser chamado?" className="touch-target w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-sm" /></div><fieldset><legend className="mb-2 text-xs font-semibold text-[var(--text-secondary)]">Como você quer usar o e.fit?</legend><div role="radiogroup" aria-label="Tipo de perfil inicial" className="grid gap-2">{([{value:'user',title:'Usuário',description:'Acesse treinos, dieta, evolução e recursos gerais.'},{value:'personal',title:'Personal',description:'Gerencie alunos e prescreva treinos e dietas.'},{value:'student',title:'Aluno',description:'Acompanhe seu plano e envie feedback ao profissional.'}] as const).map((option)=><button key={option.value} type="button" role="radio" aria-checked={accountType===option.value} onClick={()=>setAccountType(option.value)} className={`touch-target rounded-xl border p-3 text-left ${accountType===option.value?'border-emerald-500 bg-emerald-500/10':'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'}`}><span className="block text-sm font-bold">{option.title}{option.value==='user'?' · padrão':''}</span><span className="mt-1 block text-xs text-[var(--text-secondary)]">{option.description}</span></button>)}</div></fieldset></div>}
 
           {step === 1 && <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <label className="text-xs font-semibold text-[var(--text-secondary)]">Idade (anos)<input type="number" min="13" max="100" inputMode="numeric" value={age} onChange={(event) => setAge(event.target.value)} className="touch-target mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm" /></label>

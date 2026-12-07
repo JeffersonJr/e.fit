@@ -55,14 +55,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const profileRequest = useRef(0);
   const authRevision = useRef(0);
+  const authInitialization = useRef(0);
   const pendingProfileLoads = useRef(new Map<string, Promise<Profile | null>>());
 
   const loadProfileForUser = useCallback(async (uid: string, onboardingRequired = true) => {
-    const pending = pendingProfileLoads.current.get(uid);
-    if (pending) return pending;
     const request = ++profileRequest.current;
-    const profilePromise = getProfile(uid);
-    pendingProfileLoads.current.set(uid, profilePromise);
+    let profilePromise = pendingProfileLoads.current.get(uid);
+    if (!profilePromise) {
+      profilePromise = getProfile(uid);
+      pendingProfileLoads.current.set(uid, profilePromise);
+    }
     let loaded: Profile | null;
     try {
       loaded = await profilePromise;
@@ -91,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const initializeAuth = useCallback(async () => {
+    const initializationRun = ++authInitialization.current;
     const revisionAtStart = authRevision.current;
     const initializationRequest = ++profileRequest.current;
     setLoading(true);
@@ -106,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
-      if (initializationRequest !== profileRequest.current) return;
+      if (initializationRun !== authInitialization.current || initializationRequest !== profileRequest.current) return;
       const currentUser = data.session?.user ?? null;
       setSupabaseUser(currentUser);
       setUserId(currentUser?.id ?? null);
@@ -121,11 +124,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile(null);
       }
     } catch (error) {
+      if (initializationRun !== authInitialization.current || revisionAtStart !== authRevision.current) return;
       setAuthError(
         errorMessage(error, 'Não foi possível verificar sua sessão e seu perfil.')
       );
     } finally {
-      if (revisionAtStart === authRevision.current) setLoading(false);
+      // StrictMode runs mount effects twice. An older getSession() must not
+      // unlock protected routes while the newer initialization is loading.
+      if (initializationRun === authInitialization.current && revisionAtStart === authRevision.current) setLoading(false);
     }
   }, [loadProfileForUser]);
 

@@ -9,8 +9,10 @@ import {
   PlusCircle,
   Ruler,
   UserRound,
+  Users,
   TrendingUp,
   Utensils,
+  Stethoscope,
 } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -27,10 +29,13 @@ const PRIMARY_NAV = [
   { to: '/create', label: 'Criar', icon: PlusCircle, end: false },
   { to: '/diet', label: 'Dieta', icon: Utensils, end: false },
   { to: '/progress', label: 'Evolução', icon: TrendingUp, end: false },
+  { to: '/social', label: 'Social', icon: Users, end: false },
 ];
 
 const SECONDARY_NAV = [
   { to: '/profile', label: 'Perfil e conta', icon: UserRound },
+  { to: '/professionals', label: 'Vitrine profissional', icon: Stethoscope },
+  { to: '/professional', label: 'Portal profissional', icon: Users },
   { to: '/weekly-routine', label: 'Rotina Semanal', icon: CalendarDays },
   { to: '/history', label: 'Histórico', icon: History },
   { to: '/body-metrics', label: 'Métricas Corporais', icon: Ruler },
@@ -42,8 +47,11 @@ const SECONDARY_NAV = [
 const INSTITUTIONAL_SITE_URL = 'https://efit.evolves.site';
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { supabaseUser, isLocalFallback } = useAuth();
+  const { supabaseUser, isLocalFallback, profile } = useAuth();
   const location = useLocation();
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const canEditPlans = profile?.account_type !== 'student' || isAdmin;
+  const canUseProfessionalPortal = profile?.account_type === 'personal' || isAdmin;
 
   async function openInstitutionalSite(event: MouseEvent<HTMLAnchorElement>) {
     if (!Capacitor.isNativePlatform()) return;
@@ -68,7 +76,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto px-3 py-4">
           <div className="space-y-1">
-            {PRIMARY_NAV.map((item) => {
+            {PRIMARY_NAV.filter((item) => item.to !== '/create' || canEditPlans).map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
@@ -95,7 +103,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               Acompanhamento & App
             </p>
             <div className="mt-2 space-y-1">
-              {SECONDARY_NAV.map((item) => {
+              {SECONDARY_NAV.filter((item) => item.to !== '/professional' || canUseProfessionalPortal).map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
@@ -200,8 +208,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-label="Navegação inferior"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 backdrop-blur-md md:hidden"
       >
-        <ul className="mx-auto grid max-w-md grid-cols-5 gap-1">
-          {PRIMARY_NAV.map((item) => {
+        <ul className="mx-auto grid max-w-lg grid-cols-6 gap-1">
+          {PRIMARY_NAV.filter((item) => item.to !== '/create' || canEditPlans).map((item) => {
             const Icon = item.icon;
             return (
               <li key={item.to}>

@@ -9,6 +9,7 @@ export type TrainingGoal =
 
 export type ProfileSex = 'male' | 'female';
 export type DailyActivityLevel = 'light' | 'moderate' | 'heavy';
+export type AccountType = 'user' | 'personal' | 'student';
 
 export type SetType = 'warmup' | 'feeder' | 'work' | 'top';
 
@@ -27,6 +28,7 @@ export interface NotificationPreferences {
 
 export interface Profile {
   id: string;
+  account_type?: AccountType;
   name: string | null;
   email: string | null;
   avatar_url: string | null;
@@ -38,6 +40,9 @@ export interface Profile {
   weight_kg: number | null;
   activity_level: DailyActivityLevel | null;
   water_goal_ml?: number | null;
+  region_city?: string | null;
+  training_focus?: string[];
+  social_visibility?: boolean;
   equipment: string[];
   notification_preferences: NotificationPreferences;
   onboarding_done: boolean;
@@ -83,6 +88,8 @@ export interface WorkoutExercise {
   muscle_group: string;
   order_index: number;
   notes: string | null;
+  image_url?: string | null;
+  illustration_alt_text?: string | null;
   sets: WorkoutSet[];
   created_at?: string;
 }
@@ -95,6 +102,9 @@ export interface Workout {
   estimated_duration_min: number;
   source: WorkoutSource;
   tags: string[];
+  gym_id?: string | null;
+  gym_name?: string | null;
+  gym_instagram_handle?: string | null;
   is_archived: boolean;
   exercises: WorkoutExercise[];
   created_at: string;

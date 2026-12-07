@@ -1,4 +1,4 @@
-import type { TrainingLevel } from '@/types';
+import type { AccountType, TrainingLevel } from '@/types';
 import { createInitialDiet } from './dietService';
 import {
   getProfile,
@@ -26,7 +26,8 @@ export interface CompleteOnboardingResult {
 export async function completeOnboarding(
   userId: string,
   level: TrainingLevel,
-  details: OnboardingProfileDetails
+  details: OnboardingProfileDetails,
+  accountType: AccountType = 'user'
 ): Promise<CompleteOnboardingResult> {
   const warnings: string[] = [];
   const profile = await getProfile(userId);
@@ -55,7 +56,7 @@ export async function completeOnboarding(
     }
   }
 
-  await updateProfileLevel(userId, level, details);
+  await updateProfileLevel(userId, level, details, accountType);
   markOnboardingLocally(userId);
 
   return {

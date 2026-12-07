@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorState, LoadingState } from '@/components/StateViews';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { friendlyRequestError } from '@/lib/requestErrors';
 import { createId } from '@/services/localStore';
 import {
   getTodayWeekdayIndex,
@@ -78,7 +79,7 @@ export function WeeklyRoutinePage() {
       setSlotsByDay(grouped);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Erro ao carregar rotina semanal.'
+        friendlyRequestError(err, 'Não foi possível carregar sua rotina semanal.', 'weekly-routine.load')
       );
     } finally {
       setLoading(false);

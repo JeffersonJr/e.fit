@@ -10,9 +10,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ExerciseSetRow } from '@/components/ExerciseSetRow';
+import { ExerciseIllustration } from '@/components/ExerciseIllustration';
 import { ErrorState, LoadingState } from '@/components/StateViews';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
@@ -26,8 +27,12 @@ import type { Workout } from '@/types';
 
 export function WorkoutDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { userId } = useAuth();
+  const { userId: authUserId, profile, supabaseUser } = useAuth();
+  const canEditPlan = profile?.account_type !== 'student' || supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const managedStudentId = searchParams.get('student');
+  const userId = managedStudentId || authUserId;
   const { showToast } = useToast();
 
   const [workout, setWorkout] = useState<Workout | null>(null);
@@ -68,7 +73,7 @@ export function WorkoutDetailPage() {
         title: 'Treino duplicado!',
         description: `Abrindo "${copy.name}".`,
       });
-      navigate(`/workout/${copy.id}`);
+      navigate(`/workout/${copy.id}${managedStudentId ? `?student=${managedStudentId}` : ''}`);
     } catch (err) {
       showToast({
         type: 'error',
@@ -108,7 +113,7 @@ export function WorkoutDetailPage() {
     try {
       await deleteWorkout(userId, workout.id);
       showToast({ type: 'success', title: 'Treino excluído com sucesso.' });
-      navigate('/workouts', { replace: true });
+      navigate(managedStudentId ? '/professional' : '/workouts', { replace: true });
     } catch (err) {
       showToast({
         type: 'error',
@@ -137,16 +142,16 @@ export function WorkoutDetailPage() {
       {/* Barra de navegação e ações */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
-          to="/workouts"
+          to={managedStudentId ? '/professional' : '/workouts'}
           className="touch-target inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Meus Treinos
+          {managedStudentId ? 'Portal profissional' : 'Meus Treinos'}
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {canEditPlan && <div className="flex flex-wrap items-center gap-2">
           <Link
-            to={`/edit-workout/${workout.id}`}
+            to={`/edit-workout/${workout.id}${managedStudentId ? `?student=${managedStudentId}` : ''}`}
             className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
           >
             <Edit3 className="h-4 w-4" aria-hidden="true" />
@@ -187,7 +192,7 @@ export function WorkoutDetailPage() {
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Cabeçalho do treino */}
@@ -250,6 +255,7 @@ export function WorkoutDetailPage() {
               className="efit-surface rounded-2xl border p-4 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3"><ExerciseIllustration imageUrl={exercise.image_url} muscleGroup={exercise.muscle_group} alt={exercise.illustration_alt_text} className="h-16 w-16" /><div>
                 <div>
                   <h2 className="text-base font-bold text-[var(--text-primary)]">
                     {index + 1}. {exercise.exercise_name}
@@ -260,6 +266,7 @@ export function WorkoutDetailPage() {
                     </p>
                   )}
                 </div>
+                </div></div>
                 <span className="rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-500">
                   {exercise.muscle_group}
                 </span>

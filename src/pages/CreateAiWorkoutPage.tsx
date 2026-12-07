@@ -9,7 +9,7 @@ import {
   Sparkles,
   Wand2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
@@ -23,6 +23,8 @@ import {
 } from '@/services/aiWorkoutGenerator';
 import { createWorkout } from '@/services/workoutService';
 import type { TrainingLevel } from '@/types';
+import { AiCore } from '@/components/AiCore';
+import { listMyGyms, type PartnerGym } from '@/services/socialService';
 
 const GOAL_OPTIONS: Array<{ value: AiGoal; label: string; desc: string }> = [
   { value: 'hypertrophy', label: 'Hipertrofia', desc: 'Ganho de massa muscular' },
@@ -88,7 +90,17 @@ export function CreateAiWorkoutPage() {
   const [activePlanIndex, setActivePlanIndex] = useState(0);
   const [scheduleMode, setScheduleMode] = useState<'single' | 'weekly'>('weekly');
   const [generating, setGenerating] = useState(false);
+  const [generationFailed, setGenerationFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [gyms, setGyms] = useState<PartnerGym[]>([]);
+  const [gymId, setGymId] = useState('');
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void listMyGyms(userId).then((values) => { if (active) setGyms(values); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [userId]);
 
   function toggleEquipment(item: string) {
     setParams((prev) => {
@@ -119,6 +131,7 @@ export function CreateAiWorkoutPage() {
 
   function handleGenerate() {
     if (generating) return;
+    setGenerationFailed(false);
     setGenerating(true);
     window.setTimeout(() => {
       try {
@@ -128,11 +141,12 @@ export function CreateAiWorkoutPage() {
         setPreview(generated[0] ?? null);
         setStep('preview');
       } catch (error) {
+        setGenerationFailed(true);
         showToast({ type: 'error', title: 'Não foi possível gerar a rotina', description: error instanceof Error ? error.message : 'Tente novamente.' });
       } finally {
         setGenerating(false);
       }
-    }, 80);
+    }, 350);
   }
 
   function updatePreview(next: AiGeneratedWorkout) {
@@ -186,6 +200,7 @@ export function CreateAiWorkoutPage() {
         const saved = await createWorkout(userId, {
           name: plan.name.trim(), description: plan.description.trim() || null,
           estimated_duration_min: plan.estimated_duration_min, source: 'ai', tags: plan.tags,
+          gym_id: gymId || null,
           exercises: plan.exercises.map((ex) => ({
             exercise_name: ex.exercise_name, muscle_group: ex.muscle_group, notes: ex.rationale,
             sets: ex.sets.map((s) => ({ set_type: s.set_type, target_reps: s.target_reps_min ?? s.target_reps, target_reps_min: s.target_reps_min ?? null, target_reps_max: s.target_reps_max ?? null, target_weight_kg: s.target_weight_kg, rest_seconds: s.rest_seconds, rpe_target: s.rpe_target })),
@@ -229,6 +244,8 @@ export function CreateAiWorkoutPage() {
         </span>
       </div>
 
+      {(generating || preview || generationFailed) && <div className="efit-surface flex items-center gap-3 rounded-2xl border px-4 py-2"><AiCore state={generationFailed ? 'error' : generating ? 'thinking' : 'success'} size={68}/><p className="text-sm font-semibold text-[var(--text-secondary)]">{generationFailed ? 'Não foi possível gerar desta vez. Revise os dados e tente novamente.' : generating ? 'Montando seu treino…' : 'Treino pronto para revisar'}</p></div>}
+      <section className="efit-surface rounded-2xl border p-4"><label htmlFor="ai-workout-gym" className="block text-xs font-bold text-[var(--text-secondary)]">Onde você vai treinar? <span className="font-normal">(opcional)</span></label>{gyms.length ? <select id="ai-workout-gym" value={gymId} onChange={(event) => setGymId(event.target.value)} className="touch-target mt-2 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm"><option value="">Sem academia vinculada</option>{gyms.map((gym) => <option key={gym.id} value={gym.id}>{gym.display_name} · @{gym.instagram_handle}</option>)}</select> : <p className="mt-2 text-xs text-[var(--text-muted)]">Vincule uma academia no <Link to="/profile" className="font-bold text-emerald-600 underline">seu Perfil</Link> para associá-la ao treino.</p>}</section>
       {/* Aviso profissional obrigatório */}
       <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-700 dark:text-amber-300">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

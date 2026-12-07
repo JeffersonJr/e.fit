@@ -27,7 +27,7 @@ const options = [
 
 export function CreateAiHubPage() {
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 pb-8">
+    <div className="mx-auto w-full max-w-5xl space-y-6 pb-8">
       <header className="space-y-2">
         <Link to="/create" className="text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">← Voltar para criação</Link>
         <div className="flex items-center gap-2 text-emerald-500"><Sparkles className="h-5 w-5" /><span className="text-xs font-bold uppercase tracking-wide">Criação assistida</span></div>
@@ -44,6 +44,6 @@ export function CreateAiHubPage() {
           </Link>
         ))}
       </div>
-    </main>
+    </div>
   );
 }

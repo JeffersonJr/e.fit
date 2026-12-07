@@ -1,7 +1,10 @@
 export interface CatalogExerciseItem {
+  id?: string | null;
   name: string;
   muscle_group: string;
   equipment: string;
+  image_url?: string | null;
+  illustration_alt_text?: string | null;
 }
 
 export const MUSCLE_GROUPS = [

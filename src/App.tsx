@@ -31,6 +31,10 @@ import { AboutPage, ContactPage } from '@/pages/SecondaryPages';
 import { WeeklyRoutinePage } from '@/pages/WeeklyRoutinePage';
 import { WorkoutDetailPage } from '@/pages/WorkoutDetailPage';
 import { WorkoutsPage } from '@/pages/WorkoutsPage';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { SocialPage } from '@/pages/SocialPage';
+import { ProfessionalsPage } from '@/pages/ProfessionalsPage';
+import { ProfessionalPortalPage } from '@/pages/ProfessionalPortalPage';
 
 function DashboardEntry() {
   const { onboardingDone } = useAuth();
@@ -86,9 +90,28 @@ function WithShell({ children }: { children: ReactNode }) {
   return <AppShell>{children}</AppShell>;
 }
 
+function PlanEditorEntry({ children }: { children: ReactNode }) {
+  const { profile, supabaseUser, loading } = useAuth();
+  if (loading) return <LoadingState message="Validando permissões…" />;
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const profileBelongsToSession = profile?.id === supabaseUser?.id;
+  if (!isAdmin && (!profileBelongsToSession || profile?.account_type === 'student')) return <Navigate to="/app" replace />;
+  return <WithShell>{children}</WithShell>;
+}
+
+function ProfessionalEntry() {
+  const { profile, supabaseUser, loading } = useAuth();
+  if (loading) return <LoadingState message="Validando permissões…" />;
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const profileBelongsToSession = profile?.id === supabaseUser?.id;
+  if (!isAdmin && (!profileBelongsToSession || profile?.account_type !== 'personal')) return <Navigate to="/app" replace />;
+  return <WithShell><ProfessionalPortalPage /></WithShell>;
+}
+
 export function App() {
   return (
     <ThemeProvider>
+      <AppErrorBoundary>
       <ToastProvider>
         <AuthProvider>
           <BrowserRouter>
@@ -101,6 +124,9 @@ export function App() {
                 <Route path="/dashboardefit" element={<WithShell><AdminDashboardPage /></WithShell>} />
                 <Route path="/onboarding" element={<OnboardingEntry />} />
                 <Route path="/app" element={<DashboardEntry />} />
+                <Route path="/social" element={<WithShell><SocialPage /></WithShell>} />
+                <Route path="/professionals" element={<WithShell><ProfessionalsPage /></WithShell>} />
+                <Route path="/professional" element={<ProfessionalEntry />} />
                 <Route
                   path="/workouts"
                   element={
@@ -120,31 +146,31 @@ export function App() {
                 <Route
                   path="/edit-workout/:id"
                   element={
-                    <WithShell>
+                    <PlanEditorEntry>
                       <EditWorkoutPage />
-                    </WithShell>
+                    </PlanEditorEntry>
                   }
                 />
                 <Route
                   path="/create"
                   element={
-                    <WithShell>
+                    <PlanEditorEntry>
                       <CreateWorkoutPage />
-                    </WithShell>
+                    </PlanEditorEntry>
                   }
                 />
-                <Route path="/create/import" element={<WithShell><ImportPlanPage /></WithShell>} />
+                <Route path="/create/import" element={<PlanEditorEntry><ImportPlanPage /></PlanEditorEntry>} />
                 <Route
                   path="/create/ai"
                   element={
-                    <WithShell>
+                    <PlanEditorEntry>
                       <CreateAiHubPage />
-                    </WithShell>
+                    </PlanEditorEntry>
                   }
                 />
-                <Route path="/create/ai/workout" element={<WithShell><CreateAiWorkoutPage /></WithShell>} />
-                <Route path="/create/ai/diet" element={<WithShell><CreateAiDietPage mode="diet" /></WithShell>} />
-                <Route path="/create/ai/combined" element={<WithShell><CreateAiDietPage mode="combined" /></WithShell>} />
+                <Route path="/create/ai/workout" element={<PlanEditorEntry><CreateAiWorkoutPage /></PlanEditorEntry>} />
+                <Route path="/create/ai/diet" element={<PlanEditorEntry><CreateAiDietPage mode="diet" /></PlanEditorEntry>} />
+                <Route path="/create/ai/combined" element={<PlanEditorEntry><CreateAiDietPage mode="combined" /></PlanEditorEntry>} />
                 <Route
                   path="/active-workout/:id"
                   element={
@@ -231,6 +257,7 @@ export function App() {
           </BrowserRouter>
         </AuthProvider>
       </ToastProvider>
+      </AppErrorBoundary>
     </ThemeProvider>
   );
 }

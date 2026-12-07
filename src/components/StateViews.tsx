@@ -14,6 +14,8 @@ export function LoadingState({ message = 'Carregando dados...' }: { message?: st
   );
 }
 
+export { DietSkeleton, ProfileActivitySkeleton, ProfilePreferencesSkeleton, ProfileSkeleton, ProfessionalShowcaseSkeleton, ShoppingSkeleton, SocialFeedSkeleton, WorkoutCardsSkeleton, WorkoutSkeleton } from '@/components/PageSkeletons';
+
 export function ErrorState({
   title = 'Não foi possível carregar',
   message,

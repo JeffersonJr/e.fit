@@ -9,10 +9,14 @@ import {
   Moon,
   Sun,
   Utensils,
+  Camera,
+  CheckCircle2,
+  LoaderCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { findEquivalents } from '@/data/foodEquivalents';
 import type { DietMeal, IngredientVariant } from '@/types';
+import type { MealComplianceLog } from '@/services/mealComplianceService';
 
 export const MEAL_ICONS = [
   { id: 'coffee', label: 'Café', Icon: Coffee },
@@ -73,7 +77,7 @@ export function groupDietMeals(meals: DietMeal[]): MealGroup[] {
       } else {
         groupIndexByBase.set(normalizedKey, groups.length);
         groups.push({
-          key: `group-${normalizedKey}-${meal.id}`,
+          key: `group-${normalizedKey}`,
           baseName,
           isOptionGroup: true,
           options: [{ optionLabel, meal }],
@@ -137,6 +141,9 @@ interface MealCardProps {
   selectedVariants: Record<string, string>;
   onSelectVariant: (ingredientId: string, variantId: string) => void;
   onEditMeal?: (mealId: string) => void;
+  compliance?: MealComplianceLog | null;
+  uploadingPhoto?: boolean;
+  onLogPhoto?: (meal: DietMeal, file: File) => void;
 }
 
 export function MealCard({
@@ -146,6 +153,9 @@ export function MealCard({
   selectedVariants,
   onSelectVariant,
   onEditMeal,
+  compliance,
+  uploadingPhoto = false,
+  onLogPhoto,
 }: MealCardProps) {
   const [equivalentsForId, setEquivalentsForId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -204,6 +214,12 @@ export function MealCard({
           <span className="min-w-0 rounded-xl bg-amber-500/10 px-2 py-2 text-center text-[10px] font-semibold text-amber-700 dark:text-amber-300 sm:text-xs"><span className="block">Gorduras</span><span className="tabular-nums mt-0.5 block text-xs font-extrabold sm:text-sm">{macros.fat}g</span></span>
         </div>
       </div>
+
+      {onLogPhoto && <div className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+        {compliance?.photo_url ? <img src={compliance.photo_url} alt={`Prato registrado: ${meal.name}`} className="h-12 w-12 rounded-lg object-cover" /> : <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><Camera className="h-5 w-5" /></span>}
+        <div className="min-w-0 flex-1">{compliance ? <p className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4" />Refeição registrada · {new Date(compliance.consumed_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p> : <p className="text-xs font-semibold text-[var(--text-secondary)]">Registre uma foto para acompanhar sua rotina.</p>}</div>
+        <label className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 text-xs font-bold text-[var(--text-primary)]">{uploadingPhoto ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}{compliance ? 'Nova foto' : 'Registrar'}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={uploadingPhoto} className="sr-only" onChange={(event) => { const file=event.target.files?.[0]; event.target.value=''; if(file) onLogPhoto(meal,file); }} /></label>
+      </div>}
 
       {/* Pílulas horizontais para grupos "- Opção N" (estado local apenas) */}
       {group.isOptionGroup && (

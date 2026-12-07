@@ -18,6 +18,7 @@ interface WorkoutCardProps {
   onArchiveToggle?: (workout: Workout) => void;
   onDelete?: (workout: Workout) => void;
   busy?: boolean;
+  canEdit?: boolean;
 }
 
 export function WorkoutCard({
@@ -26,6 +27,7 @@ export function WorkoutCard({
   onArchiveToggle,
   onDelete,
   busy = false,
+  canEdit = true,
 }: WorkoutCardProps) {
   const totalSets = workout.exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
 
@@ -56,6 +58,7 @@ export function WorkoutCard({
                 {workout.description}
               </p>
             )}
+        {(workout.gym_name || workout.gym_instagram_handle) && <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><Dumbbell className="h-3.5 w-3.5" aria-hidden="true"/>{workout.gym_name || `@${workout.gym_instagram_handle}`}</p>}
           </div>
 
           <Link
@@ -103,18 +106,18 @@ export function WorkoutCard({
               <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               Iniciar
             </Link>
-            <Link
+            {canEdit && <Link
               to={`/edit-workout/${workout.id}`}
               aria-label={`Editar ${workout.name}`}
               title="Editar"
               className="touch-target inline-flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
             >
               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+            </Link>}
           </div>
 
           <div className="flex items-center gap-1">
-            {onDuplicate && (
+            {canEdit && onDuplicate && (
               <button
                 type="button"
                 disabled={busy}
@@ -126,7 +129,7 @@ export function WorkoutCard({
                 <Copy className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
-            {onArchiveToggle && (
+            {canEdit && onArchiveToggle && (
               <button
                 type="button"
                 disabled={busy}
@@ -146,7 +149,7 @@ export function WorkoutCard({
                 )}
               </button>
             )}
-            {onDelete && (
+            {canEdit && onDelete && (
               <button
                 type="button"
                 disabled={busy}
