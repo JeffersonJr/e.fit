@@ -4,7 +4,14 @@ const url = Deno.env.get('SUPABASE_URL')!;
 const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
+// Wildcard is intentional: requests are authenticated with the Supabase bearer
+// token, not cookies. This covers localhost/Vite and the web/native app origins.
+const cors = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info, x-supabase-api-version, x-requested-with',
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-max-age': '86400',
+};
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
 
 function safeHttps(value: unknown): string | null {
@@ -12,8 +19,7 @@ function safeHttps(value: unknown): string | null {
   try { const parsed = new URL(value); return parsed.protocol === 'https:' ? parsed.toString() : null; } catch { return null; }
 }
 
-Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: cors });
+async function handleRequest(request: Request): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return json({ error: 'Unauthorized' }, 401);
@@ -64,4 +70,15 @@ Deno.serve(async (request) => {
   const { error: linkError } = await db.from('user_gyms').upsert({ user_id: authData.user.id, gym_id: gym.id }, { onConflict: 'user_id,gym_id', ignoreDuplicates: true });
   if (linkError) return json({ error: 'Academia encontrada, mas não foi possível vinculá-la ao perfil.' }, 500);
   return json({ gym, lookup: metadataSource });
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  try {
+    return await handleRequest(request);
+  } catch (error) {
+    // Keep CORS headers on unexpected database/auth/runtime errors as well.
+    console.error('[instagram-gym-lookup] Request failed.', error);
+    return json({ error: 'Não foi possível vincular esta academia agora. Tente novamente.' }, 500);
+  }
 });

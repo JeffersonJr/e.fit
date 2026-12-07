@@ -231,7 +231,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     if (!supabase) return;
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(friendlyRequestError(error, 'Não foi possível entrar. Confira seus dados e tente novamente.'));
+    // Preserve the Supabase error metadata so AuthGate can translate it once.
+    // Wrapping its already-friendly text in a plain Error loses the auth code
+    // and turns invalid credentials into a generic message on the second pass.
+    if (error) throw error;
   }, []);
 
   const signUpWithEmail = useCallback(

@@ -1,17 +1,14 @@
 import { supabase } from '@/lib/supabase';
 import { readLocalUserData, writeLocalUserData } from '@/services/localStore';
+import { lookupAndLinkInstagramGym } from '@/services/instagramGymLookup';
+import { validateSocialText } from '@/services/socialValidation';
 
 export interface PartnerGym { id: string; instagram_handle: string; display_name: string; logo_url: string | null; metadata_source: 'fallback' | 'provider' | 'manual'; }
 export interface SocialPerson { user_id: string; name: string | null; avatar_url: string | null; region_city: string | null; goal: string | null; level: string | null; shared_gyms?: number; similar_focus?: number; following?: boolean; }
 export interface SocialFeedPost { id: string; user_id: string; author_name: string | null; author_avatar: string | null; kind: 'treino' | 'dieta'; caption: string; media_path: string; media_url: string | null; gym_id: string | null; gym_name: string | null; created_at: string; likes_count: number; comments_count: number; liked_by_me: boolean; following: boolean; }
 export interface SocialComment { id: string; user_id: string; author_name: string | null; author_avatar: string | null; body: string; created_at: string; }
 
-const BLOCKED_TERMS = /\b(?:puta|puto|putaria|merda|bosta|cuzao|cuzão|idiota|retardado|arrombado|vadia|viado|foda-se|fdp)\b/i;
-export function validateSocialText(text: string, maxLength: number): string | null {
-  if (text.trim().length > maxLength) return `Use no máximo ${maxLength} caracteres.`;
-  if (BLOCKED_TERMS.test(text)) return 'O texto contém termos que não podem ser publicados. Revise e tente novamente.';
-  return null;
-}
+export { validateSocialText };
 
 function requireSupabase() {
   if (!supabase) throw new Error('O Social precisa de uma conexão Supabase autenticada.');
@@ -37,11 +34,7 @@ export async function listMyGyms(userId: string): Promise<PartnerGym[]> {
 
 export async function linkInstagramGym(handle: string): Promise<PartnerGym> {
   const client = requireSupabase();
-  const normalized = handle.trim().replace(/^@/, '').toLowerCase();
-  if (!/^[a-z0-9._]{1,30}$/.test(normalized)) throw new Error('Confira o @handle do Instagram e tente novamente.');
-  const { data, error } = await client.functions.invoke('instagram-gym-lookup', { body: { handle: normalized } });
-  if (error) throw new Error('Não foi possível consultar este perfil do Instagram agora. Tente novamente.');
-  return data.gym as PartnerGym;
+  return lookupAndLinkInstagramGym(client, handle);
 }
 
 export async function unlinkGym(userId: string, gymId: string) {

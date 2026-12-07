@@ -220,6 +220,43 @@ test('Perfil oferece preferências, conexões, região, academias e vínculo fam
   await expect(connectionsPanel.locator('div.mt-3.space-y-2')).toBeVisible();
 });
 
+test('Perfil salva e exibe academia por Instagram com resposta CORS válida', async ({ page }) => {
+  requireAccount('user');
+  await login(page, accounts.user);
+  const edgeUrl = /\/functions\/v1\/instagram-gym-lookup(?:\?|$)/;
+  let savedHandle: string | undefined;
+  const functionFailures: string[] = [];
+  page.on('requestfailed', (request) => {
+    if (edgeUrl.test(request.url())) functionFailures.push(`${request.method()} ${request.failure()?.errorText ?? 'request failed'}`);
+  });
+  await page.route('**/functions/v1/instagram-gym-lookup**', async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    savedHandle = (route.request().postDataJSON() as { handle?: string }).handle;
+    await route.fulfill({
+      status: 200,
+      headers: { ...corsHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ gym: { id: 'e2e-gym', instagram_handle: 'fit.qa.e2e', display_name: 'Academia QA e.fit', logo_url: null, metadata_source: 'fallback' }, lookup: 'fallback' }),
+    });
+  });
+
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { name: 'Academias onde você treina' })).toBeVisible();
+  await page.getByLabel('Handle do Instagram da academia').fill('@Fit.QA.E2E');
+  const lookupResponse = page.waitForResponse((response) => edgeUrl.test(response.url()) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Vincular' }).click();
+  const response = await lookupResponse;
+  expect(response.status()).toBe(200);
+  expect(await response.headerValue('access-control-allow-origin')).toBe('*');
+  await expect(page.getByText('Academia QA e.fit')).toBeVisible();
+  await expect(page.getByText('@fit.qa.e2e')).toBeVisible();
+  expect(savedHandle).toBe('fit.qa.e2e');
+  expect(functionFailures).toEqual([]);
+  await page.unroute('**/functions/v1/instagram-gym-lookup**');
+});
+
 test('erro crítico no feed mostra UX amigável e chama a Edge Function de alerta', async ({ page }) => {
   requireAccount('user');
   await login(page, accounts.user);
