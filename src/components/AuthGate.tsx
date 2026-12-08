@@ -10,7 +10,7 @@ import { ThemeToggle } from './ThemeToggle';
 export function AuthGate({ children }: { children: ReactNode }) {
   const { userId, loading, authError, retryAuth, signInWithEmail, signUpWithEmail, resendConfirmation, requestPasswordRecovery } = useAuth();
   const { showToast } = useToast();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   const [mode, setMode] = useState<'login' | 'signup' | 'recovery'>('login');
   const [name, setName] = useState('');
@@ -67,7 +67,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         await signInWithEmail(email.trim(), password);
         showToast({ type: 'success', title: 'Bem-vindo de volta ao e.fit!' });
       } else if (mode === 'signup') {
-        await signUpWithEmail(email.trim(), password, name);
+        await signUpWithEmail(email.trim(), password, name, new URLSearchParams(search).get('ref') ?? undefined);
         showToast({
           type: 'success',
           title: 'Conta criada!',

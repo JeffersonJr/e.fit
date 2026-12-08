@@ -33,7 +33,7 @@ interface AuthContextValue {
   saveProfileName: (name: string) => Promise<void>;
   retryAuth: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
-  signUpWithEmail: (email: string, password: string, name?: string) => Promise<void>;
+  signUpWithEmail: (email: string, password: string, name?: string, referralToken?: string) => Promise<void>;
   resendConfirmation: (email: string) => Promise<void>;
   requestPasswordRecovery: (email: string) => Promise<void>;
   updateEmail: (email: string) => Promise<boolean>;
@@ -238,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUpWithEmail = useCallback(
-    async (email: string, password: string, name?: string) => {
+    async (email: string, password: string, name?: string, referralToken?: string) => {
       if (!supabase) return;
       const { error } = await supabase.auth.signUp({
         email,
@@ -247,6 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           data: {
             name: name?.trim() || email.split('@')[0],
             efit_onboarding_required: true,
+            ...(referralToken ? { efit_referral_token: referralToken } : {}),
           },
         },
       });

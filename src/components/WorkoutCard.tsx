@@ -19,6 +19,7 @@ interface WorkoutCardProps {
   onDelete?: (workout: Workout) => void;
   busy?: boolean;
   canEdit?: boolean;
+  canStart?: boolean;
 }
 
 export function WorkoutCard({
@@ -28,6 +29,7 @@ export function WorkoutCard({
   onDelete,
   busy = false,
   canEdit = true,
+  canStart = true,
 }: WorkoutCardProps) {
   const totalSets = workout.exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
 
@@ -99,13 +101,13 @@ export function WorkoutCard({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <Link
+            {canStart && <Link
               to={`/active-workout/${workout.id}`}
               className="touch-target efit-gradient inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold text-zinc-950 shadow-xs"
             >
               <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               Iniciar
-            </Link>
+            </Link>}
             {canEdit && <Link
               to={`/edit-workout/${workout.id}`}
               aria-label={`Editar ${workout.name}`}

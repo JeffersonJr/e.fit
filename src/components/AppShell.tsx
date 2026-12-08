@@ -34,6 +34,14 @@ const PRIMARY_NAV = [
   { to: '/social', label: 'Social', icon: Users, end: false },
 ];
 
+const PERSONAL_NAV = [
+  { to: '/app', label: 'Início', icon: Home, end: true },
+  { to: '/professional/students', label: 'Meus Alunos', icon: Users, end: false },
+  { to: '/professional/showcase', label: 'Minha Vitrine', icon: Stethoscope, end: false },
+  { to: '/social', label: 'Social', icon: Users, end: false },
+  { to: '/profile', label: 'Perfil', icon: UserRound, end: false },
+];
+
 const SECONDARY_NAV = [
   { to: '/profile', label: 'Perfil e conta', icon: UserRound },
   { to: '/professionals', label: 'Vitrine profissional', icon: Stethoscope },
@@ -56,11 +64,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const canEditPlans = visibleRole !== 'student';
   const canUseProfessionalPortal = visibleRole === 'admin' || visibleRole === 'personal' || visibleRole === 'student';
   const portalLabel = visibleRole === 'student' ? 'Meu acompanhamento' : 'Alunos e anúncios';
-  const primaryNav = PRIMARY_NAV.map((item) => visibleRole === 'student' && item.to === '/app' ? { ...item, to: '/student' } : item)
+  const primaryNav = (visibleRole === 'personal' ? PERSONAL_NAV : PRIMARY_NAV)
+    .map((item) => visibleRole === 'student' && item.to === '/app' ? { ...item, to: '/student' } : item)
     .filter((item) => item.to !== '/create' || canEditPlans);
-  const roleShortcuts = visibleRole === 'personal'
-    ? [{ to: '/professional/students', label: 'Meus Alunos', icon: Users }, { to: '/professional/showcase', label: 'Minha Vitrine & Anúncios', icon: Stethoscope }]
-    : [];
 
   async function openInstitutionalSite(event: MouseEvent<HTMLAnchorElement>) {
     if (!Capacitor.isNativePlatform()) return;
@@ -85,7 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto px-3 py-4">
           <div className="space-y-1">
-            {PRIMARY_NAV.filter((item) => item.to !== '/create' || canEditPlans).map((item) => {
+            {primaryNav.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
@@ -176,7 +182,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
           <ThemeToggle compact />
         </div>
-        {roleShortcuts.length > 0 && <nav aria-label="Atalhos de perfil" className={`mt-2 grid gap-2 pb-1 ${roleShortcuts.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>{roleShortcuts.map(({ to, label, icon: Icon }) => <Link key={to} to={to} className="touch-target inline-flex min-w-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-2 text-center text-xs font-bold text-[var(--text-primary)]"><Icon className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true"/><span>{label}</span></Link>)}</nav>}
       </header>
 
       {/* Área de conteúdo principal com margens laterais confortáveis */}
@@ -218,7 +223,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-label="Navegação inferior"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-2 backdrop-blur-md md:hidden"
       >
-        <ul className={`mx-auto grid max-w-lg gap-1 ${visibleRole === 'student' ? 'grid-cols-5' : 'grid-cols-6'}`}>
+        <ul className={`mx-auto grid max-w-lg gap-1 ${visibleRole === 'student' || visibleRole === 'personal' ? 'grid-cols-5' : 'grid-cols-6'}`}>
           {primaryNav.map((item) => {
             const Icon = item.icon;
             return (

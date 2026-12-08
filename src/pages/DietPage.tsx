@@ -376,11 +376,15 @@ export function DietPage() {
       autoOpenedEditor.current = null;
       return;
     }
+    if (!canEditPlan) {
+      navigate('/diet', { replace: true });
+      return;
+    }
     if (loading || autoOpenedEditor.current === editorKey) return;
     if (editDietId && diet?.id !== editDietId) return;
     autoOpenedEditor.current = editorKey;
     openEditor(editDietId ? diet : null);
-  }, [createDietFromPortal, diet, editDietId, loading]);
+  }, [canEditPlan, createDietFromPortal, diet, editDietId, loading, navigate]);
 
   useEffect(() => {
     if (!userId) {
@@ -647,6 +651,7 @@ export function DietPage() {
   );
 
   function openEditor(sourceDiet: Diet | null, focusMealId?: string) {
+    if (!canEditPlan) return;
     if (!canEditPlan) return;
     setEditorDietId(sourceDiet?.id ?? null);
     setEditorError(null);

@@ -88,6 +88,21 @@ test('Personal acessa carteira e painel de acompanhamento', async ({ page }) => 
   await page.goto('/professional/students');
   await expect(page.getByRole('heading', { name: 'Meus Alunos' })).toBeVisible();
   await expect(page.getByTestId('trainer-student-cards').or(page.getByText('Sua carteira está vazia'))).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/app');
+  const bottom = page.getByRole('navigation', { name: 'Navegação inferior' });
+  await expect(bottom.getByRole('link')).toHaveCount(5);
+  for (const label of ['Meus Alunos', 'Minha Vitrine', 'Social', 'Perfil']) await expect(bottom.getByRole('link', { name: label })).toBeVisible();
+  for (const label of ['Treinos', 'Dieta', 'Evolução']) await expect(bottom.getByRole('link', { name: label })).toHaveCount(0);
+  await bottom.getByRole('link', { name: 'Minha Vitrine' }).click();
+  await expect(page.getByLabel('Imagem do anúncio (URL)')).toBeVisible();
+  await expect(page.getByText('Prévia do anúncio')).toBeVisible();
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { name: 'Academias onde dou aula' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notificações' })).toBeVisible();
+  for (const removedLabel of ['Meta diária de água', 'Perfil corporal', 'Lista de compras familiar', 'Seus focos de treino', 'Ofensiva atual']) {
+    await expect(page.getByText(removedLabel, { exact: true })).toHaveCount(0);
+  }
   for (const route of ['/create', '/create/import', '/create/ai', '/create/ai/workout', '/create/ai/diet', '/create/ai/combined']) {
     await page.goto(route);
     await expect(page).toHaveURL(new RegExp(`${route}(?:$|[?#])`));
@@ -109,10 +124,29 @@ test('Aluno acompanha o plano e não acessa edição de prescrição', async ({ 
   await expect(page).toHaveURL(/\/student/);
   for (const route of ['/create', '/create/import', '/create/ai', '/create/ai/workout', '/create/ai/diet', '/create/ai/combined', '/edit-workout/new']) {
     await page.goto(route);
-    await expect(page).toHaveURL(/\/app/);
+    await expect(page).toHaveURL(/\/(student|app)(?:$|[?#])/, { timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: /1\. Objetivo e Nível/ })).toHaveCount(0);
   }
   await page.goto('/workouts');
   await expect(page.locator('body')).toContainText(/treino|rotina/i);
+  await expect(page.getByRole('button', { name: /Arquivados|Novo/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Duplicar|Excluir|Arquivar/i })).toHaveCount(0);
+  const playbackLinks = await page.locator('a[href^="/active-workout/"]').count();
+  expect(playbackLinks).toBeLessThanOrEqual(1);
+  await page.goto('/diet');
+  await expect(page.getByRole('button', { name: 'Editar', exact: true })).toHaveCount(0);
+  await page.goto('/professionals');
+  await expect(page.getByRole('heading', { name: 'Encontre seu profissional de saúde' })).toBeVisible();
+});
+
+test('Usuário padrão pode abrir a Vitrine e gerar convite por indicação', async ({ page }) => {
+  requireAccount('user');
+  await login(page, accounts.user);
+  await page.goto('/professionals');
+  await expect(page.getByRole('heading', { name: 'Encontre seu profissional de saúde' })).toBeVisible();
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { name: 'Convide alguém para o e.fit' })).toBeVisible();
+  await expect(page.getByLabel('E-mail de quem deseja convidar')).toBeVisible();
 });
 
 test('Admin mantém acesso ao painel e portal profissional', async ({ page }) => {
@@ -128,13 +162,14 @@ test('Admin mantém acesso ao painel e portal profissional', async ({ page }) =>
   await expect(roleSwitcher).toBeVisible();
   const primaryNavigation = page.getByRole('navigation', { name: 'Navegação principal' });
   await roleSwitcher.selectOption('personal');
-  await expect(primaryNavigation.getByRole('link', { name: 'Alunos e anúncios' })).toBeVisible();
+  await expect(primaryNavigation.getByRole('link', { name: 'Meus Alunos' })).toBeVisible();
+  await expect(primaryNavigation.getByRole('link', { name: 'Minha Vitrine' })).toBeVisible();
   await roleSwitcher.selectOption('student');
   await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toBeVisible();
   await expect(primaryNavigation.getByRole('link', { name: 'Criar' })).toHaveCount(0);
   const studentNavLinks = primaryNavigation.getByRole('link').filter({ hasText: /^(Início|Treinos|Dieta|Evolução|Social)$/ });
   await expect(studentNavLinks).toHaveCount(5);
-  await expect(primaryNavigation.getByRole('link', { name: 'Início' })).toHaveAttribute('href', '/app');
+  await expect(primaryNavigation.getByRole('link', { name: 'Início' })).toHaveAttribute('href', '/student');
   for (const label of ['Treinos', 'Dieta', 'Evolução', 'Social']) await expect(primaryNavigation.getByRole('link', { name: label })).toBeVisible();
   await roleSwitcher.selectOption('user');
   await expect(primaryNavigation.getByRole('link', { name: 'Meu acompanhamento' })).toHaveCount(0);
@@ -146,9 +181,9 @@ test('Admin mantém acesso ao painel e portal profissional', async ({ page }) =>
   await page.goto('/profile');
   const mobileRoleSwitcher = page.getByLabel('Alternador de Visão');
   await mobileRoleSwitcher.selectOption('personal');
-  const quickLinks = page.getByRole('navigation', { name: 'Atalhos de perfil' });
-  await expect(quickLinks.getByRole('link', { name: 'Meus Alunos' })).toBeVisible();
-  await expect(quickLinks.getByRole('link', { name: 'Minha Vitrine & Anúncios' })).toBeVisible();
+  const roleBottomNav = page.getByRole('navigation', { name: 'Navegação inferior' });
+  await expect(roleBottomNav.getByRole('link', { name: 'Meus Alunos' })).toBeVisible();
+  await expect(roleBottomNav.getByRole('link', { name: 'Minha Vitrine' })).toBeVisible();
   await mobileRoleSwitcher.selectOption('admin');
   await expect(mobileRoleSwitcher).toHaveValue('admin');
 });
@@ -302,6 +337,57 @@ test('Perfil oferece preferências, conexões, região, academias e vínculo fam
   await expect(connectionsPanel.locator('div.mt-3.space-y-2')).toBeVisible();
 });
 
+test('Convites de família e indicação geram vínculo/link compartilhável', async ({ page }) => {
+  requireAccount('user');
+  test.skip(process.env.E2E_MUTATING_TESTS !== '1', 'Defina E2E_MUTATING_TESTS=1 para criar e cancelar um convite de família e gerar um link de indicação.');
+  await login(page, accounts.user);
+  await page.goto('/profile');
+  const uniqueEmail = `family-${Date.now()}@example.test`;
+  await page.getByLabel('E-mail do familiar').fill(uniqueEmail);
+  await page.getByRole('button', { name: 'Convidar', exact: true }).click();
+  await expect(page.getByText(`Convite pendente · ${uniqueEmail}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await page.getByLabel('E-mail de quem deseja convidar').fill(`referral-${Date.now()}@example.test`);
+  await page.getByRole('button', { name: 'Gerar convite' }).click();
+  await expect(page.getByLabel('Link do convite')).toHaveValue(/\/login\?ref=/);
+});
+
+test('Personal pode corrigir e excluir convite de aluno pendente', async ({ page }) => {
+  requireAccount('personal');
+  test.skip(process.env.E2E_MUTATING_TESTS !== '1', 'Defina E2E_MUTATING_TESTS=1 para criar, editar e remover um convite de teste.');
+  await login(page, accounts.personal);
+  // A database invite requires an active professional profile. Prepare the
+  // profile through the same public form used by Personal accounts before
+  // testing the student invitation UI.
+  await page.goto('/professional/showcase');
+  const publicName = page.getByLabel('Nome público');
+  await expect(publicName).toBeVisible();
+  if (!(await publicName.inputValue()).trim()) await publicName.fill('Personal QA e.fit');
+  const profileSave = page.waitForResponse((response) => response.url().includes('/rest/v1/rpc/professional_save_profile') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Salvar perfil' }).click();
+  const profileResponse = await profileSave;
+  expect(profileResponse.status(), await profileResponse.text()).toBeLessThan(400);
+  await expect(page.getByRole('status').filter({ hasText: 'Perfil profissional salvo' })).toBeVisible();
+  await page.goto('/professional/students');
+  await page.getByRole('button', { name: 'Cadastrar aluno' }).first().click();
+  const email = `student-${Date.now()}@example.test`;
+  await page.getByLabel('Nome completo').fill('Aluno QA temporário');
+  await page.getByLabel('E-mail', { exact: true }).fill(email);
+  const inviteResponse = page.waitForResponse((response) => response.url().includes('/rest/v1/rpc/trainer_send_invite') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Salvar e convidar' }).click();
+  const response = await inviteResponse;
+  expect(response.status(), await response.text()).toBeLessThan(400);
+  await expect(page.getByRole('status').filter({ hasText: /Convite registrado|Pré-cadastro salvo/ })).toBeVisible();
+  const inviteCard = page.getByTestId('trainer-student-cards').locator('article').filter({ hasText: email });
+  await expect(inviteCard).toBeVisible({ timeout: 10_000 });
+  await inviteCard.getByRole('button', { name: `Editar convite para ${email}` }).click();
+  await page.getByLabel('Nome completo').fill('Aluno QA atualizado');
+  await page.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect(page.getByText('Aluno QA atualizado')).toBeVisible();
+  await page.locator('article').filter({ hasText: email }).getByRole('button', { name: `Excluir convite para ${email}` }).click();
+  await expect(page.getByText(email)).toHaveCount(0);
+});
+
 test('Perfil salva e exibe academia por Instagram com resposta CORS válida', async ({ page }) => {
   requireAccount('user');
   await login(page, accounts.user);
@@ -338,8 +424,9 @@ test('Perfil salva e exibe academia por Instagram com resposta CORS válida', as
   const response = await linkResponse;
   expect(response.status()).toBe(200);
   expect(await response.headerValue('access-control-allow-origin')).toBe('*');
-  await expect(page.getByText('Academia QA e.fit')).toBeVisible();
-  await expect(page.getByText(/@?fit\.qa\.e2e/i).first()).toBeVisible();
+  const savedGym = page.locator('article').filter({ has: page.getByRole('button', { name: 'Remover Academia QA e.fit' }) });
+  await expect(savedGym).toBeVisible();
+  await expect(savedGym.getByText(/@?fit\.qa\.e2e/i)).toBeVisible();
   expect(savedHandle).toBe('fit.qa.e2e');
   expect(functionFailures).toEqual([]);
   await page.unroute('**/functions/v1/instagram-gym-lookup**');

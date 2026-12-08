@@ -18,6 +18,7 @@ import { DEFAULT_PUSH_PREFERENCES, loadPushPreferences, savePushPreferences, typ
 import { ProfileActivitySkeleton, ProfilePreferencesSkeleton, ProfileSkeleton } from '@/components/PageSkeletons';
 import { ProfileSocialSettings } from '@/components/ProfileSocialSettings';
 import { FamilyLinksPanel } from '@/components/FamilyLinksPanel';
+import { ReferralInvitePanel } from '@/components/ReferralInvitePanel';
 
 export function ProfilePage() {
   const {
@@ -332,8 +333,9 @@ export function ProfilePage() {
         </p>
       </header>
 
-      {userId && <ProfileSocialSettings userId={userId} profile={profile} onSaved={refreshProfile} />}
-      {userId && !isLocalFallback && <FamilyLinksPanel />}
+      {userId && <ProfileSocialSettings userId={userId} profile={profile} onSaved={refreshProfile} accountType={visibleRole} />}
+      {userId && !isLocalFallback && visibleRole !== 'personal' && <FamilyLinksPanel />}
+      {userId && !isLocalFallback && <ReferralInvitePanel />}
 
       {isAdmin && <section className="efit-surface space-y-3 rounded-2xl border p-4 sm:p-5">
         <div><h2 className="text-sm font-extrabold text-[var(--text-primary)]">Prévia de perfil</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Altere a visão do app para revisar cada papel. Suas permissões de Admin continuam ativas.</p></div>
@@ -361,7 +363,7 @@ export function ProfilePage() {
         </div>
         {avatarError && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-300">{avatarError}</p>}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        {visibleRole !== 'personal' && <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-orange-500/20 bg-orange-500/5 p-4">
             <div className="flex items-center gap-2 text-orange-500"><Flame className="h-5 w-5 fill-current" /><span className="text-xs font-bold uppercase">Ofensiva atual</span></div>
             <p className="tabular-nums mt-2 text-2xl font-black text-[var(--text-primary)]">{streakLoading ? '…' : `${streak.currentStreak} ${streak.currentStreak === 1 ? 'dia' : 'dias'}`}</p>
@@ -372,10 +374,10 @@ export function ProfilePage() {
             <p className="tabular-nums mt-2 text-2xl font-black text-[var(--text-primary)]">{streakLoading ? '…' : `${streak.bestStreak} ${streak.bestStreak === 1 ? 'dia' : 'dias'}`}</p>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">Seu recorde pessoal.</p>
           </div>
-        </div>
-        {streakError && <div className="flex items-center justify-between gap-2 text-xs text-red-500"><span>{streakError}</span><button type="button" onClick={() => void refreshStreak()} className="font-bold underline">Tentar novamente</button></div>}
+        </div>}
+        {visibleRole !== 'personal' && streakError && <div className="flex items-center justify-between gap-2 text-xs text-red-500"><span>{streakError}</span><button type="button" onClick={() => void refreshStreak()} className="font-bold underline">Tentar novamente</button></div>}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        {visibleRole !== 'personal' && <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl bg-[var(--bg-elevated)] p-4">
             <div className="flex items-center gap-2 text-emerald-600"><Target className="h-4 w-4" /><span className="text-xs font-bold uppercase">Objetivo e foco</span></div>
             <p className="mt-2 text-sm font-bold text-[var(--text-primary)]">{profile?.goal ? ({hypertrophy:'Hipertrofia',strength:'Força',endurance:'Resistência',fat_loss:'Redução de gordura',general_fitness:'Condicionamento geral'} as const)[profile.goal] : 'Objetivo ainda não definido'}</p>
@@ -395,7 +397,7 @@ export function ProfilePage() {
             <div className="flex items-center gap-2 text-sky-600"><Activity className="h-4 w-4" /><span className="text-xs font-bold uppercase">Atividade</span></div>
             {activityBusy ? <ProfileActivitySkeleton /> : activityError ? <div className="mt-2 flex items-center gap-2 text-xs text-red-500"><span>{friendlyRequestError(activityError, 'Não foi possível carregar sua atividade.')}</span><button type="button" onClick={() => void loadActivity()} className="shrink-0 font-bold underline">Tentar</button></div> : <><p className="mt-2 text-sm font-bold text-[var(--text-primary)]">{activity.recentCount} treinos nos últimos 30 dias</p><p className="text-xs text-[var(--text-secondary)]">{activity.completedCount} sessões concluídas no total{activity.lastWorkoutAt ? ` · último treino ${new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short'}).format(new Date(activity.lastWorkoutAt))}` : ''}</p></>}
           </div>
-        </div>
+        </div>}
       </section>
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">
@@ -487,13 +489,13 @@ export function ProfilePage() {
         )}
       </section>
 
-      <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+      {visibleRole !== 'personal' && <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-600"><Droplets className="h-5 w-5" aria-hidden="true"/></span><div><h2 className="text-sm font-extrabold text-[var(--text-primary)]">Meta diária de água</h2><p className="mt-1 text-xs text-[var(--text-secondary)]">Defina a meta que aparece no resumo da Home.</p></div></div>
         <form onSubmit={(event) => void handleWaterGoalSave(event)} className="mt-3 flex flex-wrap items-end gap-2"><label className="text-xs font-semibold text-[var(--text-secondary)]">Meta em mililitros<input aria-label="Meta diária de água em mililitros" type="number" min={250} max={10000} step={250} value={waterGoalDraft} disabled={waterGoalBusy} onChange={(event) => setWaterGoalDraft(event.target.value)} className="touch-target mt-1 block w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-sm text-[var(--text-primary)]"/></label><button type="submit" disabled={waterGoalBusy || Number(waterGoalDraft) === (profile?.water_goal_ml ?? (profile?.weight_kg ? Math.round((profile.weight_kg * 30) / 250) * 250 : 2000))} className="touch-target rounded-xl bg-sky-600 px-4 text-xs font-bold text-white disabled:opacity-50">{waterGoalBusy ? 'Salvando…' : 'Salvar meta'}</button></form>
         {waterGoalError && <p role="alert" className="mt-2 text-xs text-red-500">{waterGoalError}</p>}{waterGoalMessage && <p role="status" className="mt-2 text-xs text-emerald-600">{waterGoalMessage}</p>}
-      </section>
+      </section>}
 
-      <section className="efit-surface rounded-3xl border p-4 sm:p-5">
+      {visibleRole !== 'personal' && <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <h2 className="text-sm font-extrabold text-[var(--text-primary)]">Perfil corporal</h2>
         <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">Essa escolha ajusta a silhueta e o cálculo de referência exibidos no app.</p>
         <label htmlFor="profile-sex" className="mt-3 block text-xs font-semibold text-[var(--text-secondary)]">Perfil para métricas</label>
@@ -503,7 +505,7 @@ export function ProfilePage() {
           <option value="male">Homem</option>
         </select>
         {sexSaving && <p role="status" className="mt-2 text-xs text-[var(--text-muted)]">Salvando preferência...</p>}
-      </section>
+      </section>}
 
       <section className="efit-surface rounded-3xl border p-4 sm:p-5">
         <div className="flex items-start gap-3">

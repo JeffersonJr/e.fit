@@ -10,7 +10,9 @@ import { listTrainerLinks, saveStudentCheckin, type TrainerStudentLink } from '@
 import { completeWorkoutSession, listSessions, startWorkoutSession } from '@/services/sessionService';
 import { recordStreakAction } from '@/services/streakService';
 import { listWorkouts } from '@/services/workoutService';
+import { getTodayWeekdayIndex, getWeeklyRoutine } from '@/services/routineService';
 import type { Diet, Workout, WorkoutSession } from '@/types';
+import { getScheduledWorkoutIdForDay } from '@/lib/studentWorkoutAccess';
 
 type CheckinPeriod = 'daily' | 'weekly' | 'monthly';
 function periodStart(period: CheckinPeriod) {
@@ -25,6 +27,8 @@ export function StudentPortalPage() {
   const { userId } = useAuth();
   const { showToast } = useToast();
   const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [todayWorkoutId, setTodayWorkoutId] = useState<string | null>(null);
+  const [restDay, setRestDay] = useState(true);
   const [diet, setDiet] = useState<Diet | null>(null);
   const [links, setLinks] = useState<TrainerStudentLink[]>([]);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
@@ -41,10 +45,13 @@ export function StudentPortalPage() {
     if (!userId) return;
     setLoading(true); setError(null);
     try {
-      const [training, activeDiet, trainerLinks, history] = await Promise.all([
-        listWorkouts(userId), getActiveDiet(userId), listTrainerLinks(), listSessions(userId),
+      const [training, activeDiet, trainerLinks, history, routine] = await Promise.all([
+        listWorkouts(userId), getActiveDiet(userId), listTrainerLinks(), listSessions(userId), getWeeklyRoutine(userId),
       ]);
       setWorkouts(training.filter((workout) => !workout.is_archived));
+      const todayEntries = routine.filter((entry) => entry.weekday === getTodayWeekdayIndex());
+      setTodayWorkoutId(getScheduledWorkoutIdForDay(routine, getTodayWeekdayIndex()));
+      setRestDay(todayEntries.length === 0 || todayEntries.every((entry) => entry.routine_type === 'rest'));
       setDiet(activeDiet);
       setLinks(trainerLinks.filter((link) => link.status === 'accepted' && link.student_id === userId));
       setSessions(history);
@@ -56,7 +63,7 @@ export function StudentPortalPage() {
   useEffect(() => { void load(); }, [load]);
 
   const completedToday = useMemo(() => new Set(sessions.filter((session) => session.status === 'completed' && session.completed_at?.slice(0, 10) === new Date().toISOString().slice(0, 10)).map((session) => session.workout_id)), [sessions]);
-  const todayWorkout = workouts[0] ?? null;
+  const todayWorkout = !restDay && todayWorkoutId ? workouts.find((workout) => workout.id === todayWorkoutId) ?? null : null;
 
   async function finishWorkout(workout: Workout) {
     if (!userId || completingId) return;
@@ -100,9 +107,8 @@ export function StudentPortalPage() {
     <section aria-labelledby="student-today-title" className="space-y-3"><h2 id="student-today-title" className="flex items-center gap-2 text-lg font-extrabold"><Dumbbell className="h-5 w-5 text-emerald-600"/>Treino de hoje</h2>
       {todayWorkout ? <article className="efit-surface space-y-3 rounded-2xl border p-4 sm:p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-words font-extrabold">{todayWorkout.name}</h3><p className="mt-1 flex items-center gap-1 text-xs text-[var(--text-secondary)]"><Clock3 className="h-3.5 w-3.5"/>{todayWorkout.estimated_duration_min} min · {todayWorkout.exercises.length} exercícios</p></div>{completedToday.has(todayWorkout.id) && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300"><Check className="h-3.5 w-3.5"/>Concluído hoje</span>}</div>
         <ul className="space-y-1 text-sm text-[var(--text-secondary)]">{todayWorkout.exercises.slice(0, 4).map((exercise) => <li key={exercise.id}>{exercise.exercise_name} · {exercise.sets.length} séries</li>)}</ul>
-        <div className="flex flex-wrap gap-2"><Link to={`/workout/${todayWorkout.id}`} className="touch-target inline-flex items-center justify-center rounded-xl border px-4 text-sm font-bold">Executar treino</Link><button type="button" disabled={completingId !== null || completedToday.has(todayWorkout.id)} onClick={() => void finishWorkout(todayWorkout)} className="touch-target inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-50">{completingId === todayWorkout.id ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <CalendarCheck className="h-4 w-4"/>} {completedToday.has(todayWorkout.id) ? 'Check-in registrado' : 'Check-in / Concluir treino'}</button></div>
-      </article> : <EmptyState icon={<Dumbbell className="h-5 w-5"/>} title="Nenhum treino prescrito" description="Quando seu profissional atribuir um treino, ele aparecerá aqui."/>}
-      {workouts.length > 1 && <details className="efit-surface rounded-2xl border p-4"><summary className="cursor-pointer text-sm font-bold">Ver outros treinos ({workouts.length - 1})</summary><ul className="mt-3 space-y-2">{workouts.slice(1).map((workout) => <li key={workout.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2"><span className="text-sm font-semibold">{workout.name}</span><Link to={`/workout/${workout.id}`} className="touch-target rounded-lg border px-3 text-xs font-bold">Executar</Link></li>)}</ul></details>}
+        <div className="flex flex-wrap gap-2"><Link to={`/active-workout/${todayWorkout.id}`} className="touch-target inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white">Iniciar treino de hoje</Link><button type="button" disabled={completingId !== null || completedToday.has(todayWorkout.id)} onClick={() => void finishWorkout(todayWorkout)} className="touch-target inline-flex items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold disabled:opacity-50">{completingId === todayWorkout.id ? <LoaderCircle className="h-4 w-4 animate-spin"/> : <CalendarCheck className="h-4 w-4"/>} {completedToday.has(todayWorkout.id) ? 'Check-in registrado' : 'Registrar conclusão'}</button></div>
+      </article> : <EmptyState icon={<Dumbbell className="h-5 w-5"/>} title={restDay ? 'Hoje é dia de descanso' : 'Nenhum treino definido para hoje'} description={restDay ? 'Seu Personal reservou este dia para recuperação.' : 'Seu profissional ainda não definiu um treino para hoje. Consulte a aba Treinos para ver sua rotina.'} action={<Link to="/workouts" className="touch-target rounded-xl border px-4 text-sm font-bold">Abrir Treinos</Link>}/>}
     </section>
 
     <section aria-labelledby="student-diet-title" className="space-y-3"><h2 id="student-diet-title" className="flex items-center gap-2 text-lg font-extrabold"><Utensils className="h-5 w-5 text-rose-500"/>Plano alimentar</h2>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AppShell } from '@/components/AppShell';
 import { AuthGate } from '@/components/AuthGate';
@@ -37,12 +38,19 @@ import { ProfessionalsPage } from '@/pages/ProfessionalsPage';
 import { ProfessionalPortalPage } from '@/pages/ProfessionalPortalPage';
 import { TrainerStudentsPage } from '@/pages/TrainerStudentsPage';
 import { StudentPortalPage } from '@/pages/StudentPortalPage';
+import { useRoleView } from '@/hooks/useRoleView';
+import { getTodayWeekdayIndex, getWeeklyRoutine } from '@/services/routineService';
+import { isWorkoutScheduledForDay } from '@/lib/studentWorkoutAccess';
 
 function DashboardEntry() {
-  const { onboardingDone } = useAuth();
+  const { onboardingDone, profile, supabaseUser } = useAuth();
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const [visibleRole] = useRoleView(isAdmin, profile?.account_type ?? 'user');
   if (!onboardingDone) {
     return <Navigate to="/onboarding" replace />;
   }
+  if (visibleRole === 'student') return <Navigate to="/student" replace />;
+  if (visibleRole === 'personal') return <Navigate to="/professional" replace />;
   return (
     <AppShell>
       <DashboardPage />
@@ -129,6 +137,27 @@ function StudentEntry() {
   return <WithShell><StudentPortalPage /></WithShell>;
 }
 
+function ActiveWorkoutEntry() {
+  const { profile, supabaseUser, userId, loading } = useAuth();
+  const { id } = useParams();
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const [visibleRole] = useRoleView(isAdmin, profile?.account_type ?? 'user');
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (visibleRole !== 'student' || !userId) { setAllowed(true); return () => { active = false; }; }
+    setAllowed(null);
+    void getWeeklyRoutine(userId).then((routine) => {
+      const assigned = isWorkoutScheduledForDay(routine, getTodayWeekdayIndex(), id);
+      if (active) setAllowed(assigned);
+    }).catch(() => { if (active) setAllowed(false); });
+    return () => { active = false; };
+  }, [id, userId, visibleRole]);
+  if (loading || allowed === null) return <LoadingState message="Validando o treino de hoje…" />;
+  if (!allowed) return <Navigate to={visibleRole === 'student' ? '/student' : '/app'} replace />;
+  return <WithShell><ActiveWorkoutPage /></WithShell>;
+}
+
 export function App() {
   return (
     <ThemeProvider>
@@ -197,11 +226,7 @@ export function App() {
                 <Route path="/create/ai/combined" element={<PlanEditorEntry><CreateAiDietPage mode="combined" /></PlanEditorEntry>} />
                 <Route
                   path="/active-workout/:id"
-                  element={
-                    <WithShell>
-                      <ActiveWorkoutPage />
-                    </WithShell>
-                  }
+                  element={<ActiveWorkoutEntry />}
                 />
                 <Route
                   path="/history"

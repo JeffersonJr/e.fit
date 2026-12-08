@@ -7,6 +7,8 @@ import { WorkoutCard } from '@/components/WorkoutCard';
 import { MUSCLE_GROUPS } from '@/data/exercisesCatalog';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { useRoleView } from '@/hooks/useRoleView';
+import { getTodayWeekdayIndex, getWeeklyRoutine } from '@/services/routineService';
 import { friendlyRequestError } from '@/lib/requestErrors';
 import {
   archiveWorkout,
@@ -15,13 +17,19 @@ import {
   listWorkouts,
 } from '@/services/workoutService';
 import type { Workout } from '@/types';
+import { getScheduledWorkoutIdForDay } from '@/lib/studentWorkoutAccess';
 
 export function WorkoutsPage() {
   const { userId, profile, supabaseUser } = useAuth();
-  const canEditPlans = profile?.account_type !== 'student' || supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const isAdmin = supabaseUser?.email?.toLowerCase() === 'contato@jeffersonjunior.com.br';
+  const [visibleRole] = useRoleView(isAdmin, profile?.account_type ?? 'user');
+  const studentView = visibleRole === 'student';
+  const canEditPlans = !studentView;
   const { showToast } = useToast();
 
   const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [todayWorkoutId, setTodayWorkoutId] = useState<string | null>(null);
+  const [restDay, setRestDay] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,8 +47,13 @@ export function WorkoutsPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await listWorkouts(userId, { includeArchived: true });
+      const [data, routine] = await Promise.all([listWorkouts(userId, { includeArchived: true }), studentView ? getWeeklyRoutine(userId) : Promise.resolve([])]);
       setWorkouts(data);
+      if (studentView) {
+        const today = routine.filter((entry) => entry.weekday === getTodayWeekdayIndex());
+        setTodayWorkoutId(getScheduledWorkoutIdForDay(routine, getTodayWeekdayIndex()));
+        setRestDay(today.length === 0 || today.every((entry) => entry.routine_type === 'rest'));
+      }
     } catch (err) {
       setError(
         friendlyRequestError(err, 'Não foi possível carregar seus treinos.', 'workouts.list')
@@ -48,7 +61,7 @@ export function WorkoutsPage() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [studentView, userId]);
 
   useEffect(() => {
     void loadWorkouts();
@@ -71,6 +84,7 @@ export function WorkoutsPage() {
   const filteredWorkouts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return workouts.filter((w) => {
+      if (studentView && (restDay || !todayWorkoutId || w.id !== todayWorkoutId)) return false;
       if (!showArchived && w.is_archived) return false;
       if (showArchived && !w.is_archived) return false;
 
@@ -98,7 +112,7 @@ export function WorkoutsPage() {
       const difference = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       return sortOrder === 'oldest' ? difference : -difference;
     });
-  }, [searchQuery, selectedMuscle, showArchived, sortOrder, workouts]);
+  }, [searchQuery, selectedMuscle, showArchived, sortOrder, studentView, restDay, todayWorkoutId, workouts]);
 
   async function handleDuplicate(workout: Workout) {
     if (!userId || busyId) return;
@@ -183,7 +197,7 @@ export function WorkoutsPage() {
             Meus Treinos
           </h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            Gerencie suas fichas, séries, progressão e cargas de referência.
+            {studentView ? 'Acesse o treino que seu Personal definiu para hoje.' : 'Gerencie suas fichas, séries, progressão e cargas de referência.'}
           </p>
         </div>
 
@@ -223,7 +237,7 @@ export function WorkoutsPage() {
       </div>
 
       {/* Busca */}
-      <div className="relative">
+      {!studentView && <div className="relative">
         <Search
           className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
           aria-hidden="true"
@@ -246,10 +260,10 @@ export function WorkoutsPage() {
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
-      </div>
+      </div>}
 
       {/* Filtros por grupo muscular */}
-      <div className="relative -mx-4 sm:-mx-1">
+      {!studentView && <div className="relative -mx-4 sm:-mx-1">
         <div
           role="region"
           aria-label="Filtros por grupo muscular. Deslize horizontalmente para ver todos os grupos."
@@ -279,15 +293,15 @@ export function WorkoutsPage() {
           className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--bg-primary)] to-transparent sm:hidden"
         />
         <span className="sr-only sm:hidden">Deslize para ver mais grupos musculares.</span>
-      </div>
+      </div>}
 
-      <div className="flex items-center justify-between gap-3">
+      {!studentView && <div className="flex items-center justify-between gap-3">
         <label htmlFor="workout-sort" className="text-xs font-semibold text-[var(--text-secondary)]">Ordenar treinos</label>
         <select id="workout-sort" value={sortOrder} onChange={(event) => setSortOrder(event.target.value as 'oldest' | 'newest')} className="touch-target max-w-[min(68vw,19rem)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
           <option value="oldest">Mais antigo → mais novo</option>
           <option value="newest">Mais novo → mais antigo</option>
         </select>
-      </div>
+      </div>}
 
       {loading ? (
         <WorkoutSkeleton />
@@ -297,12 +311,12 @@ export function WorkoutsPage() {
         <EmptyState
           icon={<Dumbbell className="h-6 w-6" />}
           title={
-            showArchived
+            studentView ? (restDay ? 'Hoje é dia de descanso' : 'Nenhum treino definido para hoje') : showArchived
               ? 'Nenhum treino arquivado'
               : 'Nenhum treino encontrado'
           }
           description={
-            searchQuery || selectedMuscle !== 'Todos'
+            studentView ? (restDay ? 'Seu Personal reservou este dia para recuperação. Os treinos ficam disponíveis nos dias definidos na rotina.' : 'Peça ao seu Personal para definir o treino de hoje na rotina semanal.') : searchQuery || selectedMuscle !== 'Todos'
               ? 'Tente limpar os filtros ou buscar por outro termo.'
               : 'Crie um novo treino do zero, escolha um template pronto ou gere com IA.'
           }
@@ -349,6 +363,7 @@ export function WorkoutsPage() {
               onDuplicate={canEditPlans ? (w) => void handleDuplicate(w) : undefined}
               onArchiveToggle={canEditPlans ? (w) => void handleArchiveToggle(w) : undefined}
               onDelete={canEditPlans ? (w) => setPendingDelete(w) : undefined}
+              canStart={!studentView || (!restDay && workout.id === todayWorkoutId)}
             />
           ))}
         </div>
